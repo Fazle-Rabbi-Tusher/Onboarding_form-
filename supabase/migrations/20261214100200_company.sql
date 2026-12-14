@@ -152,7 +152,8 @@ as $$
       'stock.read.aggregate', 'employee.read.minimum']
     when 'technician' then array[
       'request.read.work', 'request.fulfil', 'ticket.reconcile', 'catalogue.read',
-      'stock.read.aggregate', 'stock.read.detail', 'employee.read.work', 'file.read.work']
+      'stock.read.aggregate', 'stock.read.detail', 'employee.read.work', 'employee.manage',
+      'file.read.work']
     when 'company_admin' then array[
       'company.settings.read', 'company.settings.manage', 'form.manage', 'catalogue.read',
       'catalogue.manage', 'member.read', 'member.invite.requester', 'member.disable.requester',

@@ -844,7 +844,7 @@ create or replace function gateway_api.proof_issue(
   p_action text,
   p_object_id uuid,
   p_revision integer,
-  p_content_digest bytea)
+  p_content jsonb)
 returns jsonb
 language plpgsql
 security definer
@@ -864,7 +864,7 @@ begin
     (token_digest, session_id, user_id, company_id, action, object_id, object_revision, content_digest, expires_at)
   values
     (p_proof_digest, v_session.id, v_session.user_id, v_session.active_company_id, p_action,
-     p_object_id, p_revision, p_content_digest, v_expires);
+     p_object_id, p_revision, portal_private.jsonb_digest(coalesce(p_content, '{}'::jsonb)), v_expires);
   return jsonb_build_object('expires_at', v_expires);
 end;
 $$;

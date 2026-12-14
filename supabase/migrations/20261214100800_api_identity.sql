@@ -1196,8 +1196,6 @@ declare
   v_binding portal_private.factor_bindings%rowtype;
   v_result jsonb;
 begin
-  -- Operator-level reviews run outside any company, so the proof is bound to no company.
-  v_ctx.company_id := null;
   select * into v_binding from portal_private.factor_bindings where id = v_id for update;
   if not found or not exists (select 1 from portal_private.operators o where o.user_id = v_binding.user_id) then
     perform portal_private.fail(404, 'not_found');
@@ -1423,7 +1421,6 @@ declare
   v_decision text := p_payload ->> 'decision';
   v_grant portal_private.support_grants%rowtype;
 begin
-  v_ctx.company_id := null;
   if v_decision not in ('approve', 'reject', 'revoke') then
     perform portal_private.fail(422, 'validation', 'decision');
   end if;
