@@ -1083,6 +1083,7 @@ begin
         'lineNo', t.line_no, 'state', t.state, 'blockedReason', t.blocked_reason,
         'evidenceNote', t.evidence_note, 'evidenceRef', t.evidence_ref,
         'resolvedBy', portal_private.user_name(t.resolved_by), 'resolvedAt', t.resolved_at,
+        'resolvedBySystem', t.resolved_by_system,
         'signedOffBy', portal_private.user_name(t.exception_signed_off_by),
         'version', t.row_version) order by t.sort_order, t.line_no nulls first, t.code), '[]'::jsonb)
       from portal.tasks t

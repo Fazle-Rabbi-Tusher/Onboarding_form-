@@ -307,6 +307,7 @@ create table portal.tasks (
   evidence_ref text check (evidence_ref is null or evidence_ref ~ '^[A-Za-z0-9 _.:#/-]{0,80}$'),
   evidence_file_id uuid,
   exception_signed_off_by uuid,
+  resolved_by_system boolean not null default false,
   resolved_by uuid,
   resolved_at timestamptz,
   sort_order integer not null default 100,
@@ -317,7 +318,8 @@ create table portal.tasks (
   unique nulls not distinct (company_id, request_id, revision, code, line_no),
   foreign key (company_id, request_id) references portal.requests (company_id, id) on delete restrict,
   constraint task_resolution_recorded check (
-    state in ('pending', 'blocked') or (resolved_by is not null and resolved_at is not null))
+    state in ('pending', 'blocked')
+    or (resolved_at is not null and (resolved_by is not null or resolved_by_system)))
 );
 create index tasks_request on portal.tasks (company_id, request_id, sort_order);
 create trigger tasks_touch before update on portal.tasks
