@@ -223,7 +223,7 @@ export const requestRoutes: Route[] = [
     async handler(c) {
       if (!c.live) throw notFound();
       const mime = (c.request.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
-      let displayName = '';
+      let displayName: string;
       try {
         displayName = decodeURIComponent(c.request.headers.get('x-file-name') ?? '').normalize('NFC').trim();
       } catch {

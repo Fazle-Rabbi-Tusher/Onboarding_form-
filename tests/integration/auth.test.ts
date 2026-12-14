@@ -6,7 +6,7 @@ import { API_SECURITY_HEADERS } from '../../shared/security-headers.ts';
 import { nextTotp } from '../../scripts/lib/totp.ts';
 import { awaitSendWindow, latestCode, mailFor } from '../../scripts/lib/mail.ts';
 import { closePool, sql, tag } from '../helpers/db.ts';
-import { PortalClient, makeRealWorld, newcomer, type RealWorld } from '../helpers/portal.ts';
+import { PortalClient, makeRealWorld, newcomer, type ApiReply, type RealWorld } from '../helpers/portal.ts';
 
 let w: RealWorld;
 
@@ -76,7 +76,7 @@ describe('A01 unknown and uninvited addresses look exactly like known ones', () 
 describe('A01 sign-in attempts are throttled persistently', () => {
   it('limits code requests from one address and says when to retry', async () => {
     const client = await PortalClient.create();
-    let limited: Awaited<ReturnType<PortalClient['post']>> | null = null;
+    let limited: ApiReply | null = null;
     for (let i = 0; i < 40 && !limited; i += 1) {
       const fresh = await PortalClient.create();
       fresh.clientIp = client.clientIp;

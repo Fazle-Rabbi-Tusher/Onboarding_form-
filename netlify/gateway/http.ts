@@ -135,6 +135,9 @@ export function sleep(ms: number): Promise<void> {
 /** Structured log line. Callers pass identifiers, codes and durations only. */
 export function log(level: 'info' | 'warn' | 'error', event: string, fields: Record<string, string | number | boolean | null> = {}): void {
   const line = JSON.stringify({ level, event, at: new Date().toISOString(), ...fields });
+  // The platform collects standard output as the application log.
+  // eslint-disable-next-line no-console
   if (level === 'error') console.error(line);
+  // eslint-disable-next-line no-console
   else console.log(line);
 }

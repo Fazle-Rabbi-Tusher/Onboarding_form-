@@ -59,6 +59,8 @@ export interface Route {
   idempotent?: boolean;
   /** Skip the per-request idle-timer touch (used by passive polling). */
   passive?: boolean;
+  // Each route narrows the body and query types itself, after validation.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   handler(c: RouteContext<any, any>): Promise<unknown>;
   pattern: RegExp;
   names: string[];
