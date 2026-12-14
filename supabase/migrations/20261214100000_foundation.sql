@@ -110,7 +110,7 @@ alter default privileges for role postgres in schema public revoke all on functi
 create or replace function portal_private.fail(p_status integer, p_code text, p_detail text default null)
 returns void
 language plpgsql
-immutable
+volatile
 set search_path = ''
 as $$
 begin
