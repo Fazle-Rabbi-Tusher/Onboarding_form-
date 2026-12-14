@@ -642,18 +642,50 @@ begin
     raise exception 'application roles hold direct table privileges: %', v_bad;
   end if;
 
-  -- 3. Only the provider reader may bypass row level security; routine roles never can,
-  --    and the definer roles cannot log in.
+  -- 3. No routine role may bypass row level security, and the definer roles cannot log in.
   select string_agg(r.rolname, ', ') into v_bad
   from pg_catalog.pg_roles r
   where (r.rolname in ('portal_definer', 'portal_session_definer', 'portal_job_definer',
                        'portal_gateway', 'portal_worker', 'anon', 'authenticated')
          and (r.rolbypassrls or r.rolsuper))
-     or (r.rolname in ('portal_definer', 'portal_session_definer', 'portal_job_definer', 'portal_auth_reader')
+     or (r.rolname in ('portal_definer', 'portal_session_definer', 'portal_job_definer')
          and r.rolcanlogin);
   if v_bad is not null then
     raise exception 'role attributes are too wide: %', v_bad;
   end if;
+
+  -- 3b. The identity-provider lookups are the only functions that run with the migration
+  --     role's rights. There are exactly four, they are plain SQL with an empty search path,
+  --     only the two definer roles may call them, and they actually work.
+  select string_agg(p.oid::regprocedure::text, ', ') into v_bad
+  from pg_catalog.pg_proc p
+  join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+  join pg_catalog.pg_language l on l.oid = p.prolang
+  where n.nspname = 'portal_private' and p.proname like 'provider\_%'
+    and (not p.prosecdef
+         or l.lanname <> 'sql'
+         or p.proconfig is null or not ('search_path=""' = any (p.proconfig))
+         or pg_catalog.has_function_privilege('public', p.oid, 'execute')
+         or pg_catalog.has_function_privilege('anon', p.oid, 'execute')
+         or pg_catalog.has_function_privilege('authenticated', p.oid, 'execute')
+         or pg_catalog.has_function_privilege('service_role', p.oid, 'execute')
+         or pg_catalog.has_function_privilege('portal_gateway', p.oid, 'execute')
+         or pg_catalog.has_function_privilege('portal_worker', p.oid, 'execute')
+         or pg_catalog.has_function_privilege('portal_job_definer', p.oid, 'execute')
+         or not pg_catalog.has_function_privilege('portal_session_definer', p.oid, 'execute')
+         or not pg_catalog.has_function_privilege('portal_definer', p.oid, 'execute'));
+  if v_bad is not null then
+    raise exception 'provider lookups are not locked down: %', v_bad;
+  end if;
+  if (select count(*) from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'portal_private' and p.proname like 'provider\_%') <> 4 then
+    raise exception 'unexpected number of provider lookup functions';
+  end if;
+  -- A lookup that cannot read the provider would stop every sign-in. Fail the release here.
+  perform portal_private.provider_user_id_by_email('nobody@invalid.example');
+  perform * from portal_private.provider_session('00000000-0000-0000-0000-000000000000');
+  perform * from portal_private.provider_factor('00000000-0000-0000-0000-000000000000');
+  perform * from portal_private.provider_user('00000000-0000-0000-0000-000000000000');
 
   -- 4. Entry points are SECURITY DEFINER with an empty search path, owned by their definer
   --    role, and executable only by the one role meant to call them.

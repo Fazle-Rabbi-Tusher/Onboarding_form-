@@ -64,8 +64,8 @@ export const authRoutes: Route[] = [
     async handler(c: RouteContext<{ email: string }>) {
       const started = Date.now();
       const address = c.body.email.toLowerCase();
-      await throttle(c.config, 'code.ip', c.clientIp, 600, 30, 600);
-      await throttle(c.config, 'code.email', address, 900, 8, 900);
+      await throttle(c.config, 'code_ip', c.clientIp, 600, 30, 600);
+      await throttle(c.config, 'code_email', address, 900, 8, 900);
 
       const source = throttleKey(c.config, 'source', c.clientIp);
       const label = clientLabel(c.request);
@@ -105,7 +105,7 @@ export const authRoutes: Route[] = [
         const wait = c.config.authFloorMs - (Date.now() - started);
         if (wait > 0) await sleep(wait);
       };
-      await throttle(c.config, 'verify.ip', c.clientIp, 600, 60, 600);
+      await throttle(c.config, 'verify_ip', c.clientIp, 600, 60, 600);
       const state = await storeCall<{ email: string | null; locked: boolean } | null>(c.config, 'challenge_state', [live.digest]);
       if (!state || state.locked || !state.email) {
         await floor();
@@ -140,7 +140,7 @@ export const authRoutes: Route[] = [
     async handler(c: RouteContext<{ token: string }>) {
       const live = need(c);
       if (live.row.stage === 'challenge') throw unauthenticated();
-      await throttle(c.config, 'invite.session', live.row.session_id, 600, 10, 600);
+      await throttle(c.config, 'invite_session', live.row.session_id, 600, 10, 600);
       const next = rotation();
       const result = await storeCall<{ accepted: boolean; next: string; rotated: boolean }>(c.config, 'invitation_accept', [
         live.digest, next.digest, digestOf(c.body.token), c.correlationId,
@@ -178,7 +178,7 @@ export const authRoutes: Route[] = [
     async handler(c: RouteContext<{ code: string }>) {
       const live = need(c);
       if (live.row.stage !== 'email_verified') throw unauthenticated();
-      await throttle(c.config, 'totp.session', live.row.session_id, 600, 12, 600);
+      await throttle(c.config, 'totp_session', live.row.session_id, 600, 12, 600);
       const access = await accessToken(c.config, live);
       const step = live.row.next_step;
 
@@ -225,7 +225,7 @@ export const authRoutes: Route[] = [
     body: z.strictObject({ code: code6 }),
     async handler(c: RouteContext<{ code: string }>) {
       const live = need(c);
-      await throttle(c.config, 'totp.session', live.row.session_id, 600, 12, 600);
+      await throttle(c.config, 'totp_session', live.row.session_id, 600, 12, 600);
       const factorId = await storeCall<string | null>(c.config, 'approved_factor', [live.digest]);
       if (!factorId) throw unauthenticated();
       const grant = await verifyTotp(c.config, await accessToken(c.config, live), factorId, c.body.code);

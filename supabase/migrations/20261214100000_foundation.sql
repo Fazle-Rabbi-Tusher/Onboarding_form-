@@ -32,13 +32,6 @@ begin
   if not exists (select 1 from pg_catalog.pg_roles where rolname = 'portal_job_definer') then
     create role portal_job_definer nologin noinherit;
   end if;
-  -- The single, deliberately narrow exception to "no BYPASSRLS": Supabase Auth tables have
-  -- RLS enabled with no policies and are owned by the Auth service, so no policy can be
-  -- added for a reader. This role holds column-level SELECT on two Auth tables only, owns
-  -- three tiny lookup functions, and has no privilege on any portal table.
-  if not exists (select 1 from pg_catalog.pg_roles where rolname = 'portal_auth_reader') then
-    create role portal_auth_reader nologin noinherit bypassrls;
-  end if;
   -- Login roles. Created without a password: an operator sets one out of band
   -- (docs/operations/setup.md). They can only EXECUTE their own schema's functions.
   if not exists (select 1 from pg_catalog.pg_roles where rolname = 'portal_gateway') then
@@ -52,7 +45,7 @@ $roles$;
 
 -- The migration role must be able to hand function ownership to the definer roles and to
 -- replace those functions in later migrations.
-grant portal_definer, portal_session_definer, portal_job_definer, portal_auth_reader
+grant portal_definer, portal_session_definer, portal_job_definer
   to postgres with set true, inherit true;
 
 -- Bounded statement and lock times for every routine role.
@@ -90,8 +83,6 @@ grant usage on schema worker_api to portal_worker;
 grant usage on schema api, portal, portal_private to portal_definer;
 grant usage on schema gateway_api, portal, portal_private to portal_session_definer;
 grant usage on schema worker_api, portal, portal_private to portal_job_definer;
-grant usage on schema portal_private to portal_auth_reader;
-grant usage on schema auth to portal_auth_reader;
 
 -- Functions created by migrations are not executable by PUBLIC unless granted explicitly.
 alter default privileges for role postgres revoke execute on functions from public;

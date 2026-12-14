@@ -2,7 +2,7 @@
 // reached as the restricted login role portal_gateway. It cannot read a single table.
 import pg from 'pg';
 import type { GatewayConfig } from './config.ts';
-import { HttpError } from './http.ts';
+import { HttpError, log } from './http.ts';
 
 let pool: pg.Pool | undefined;
 let poolFor: string | undefined;
@@ -40,11 +40,13 @@ function encode(value: unknown): unknown {
   return value;
 }
 
-function convert(error: unknown): unknown {
+function convert(error: unknown, fn: string): unknown {
   const e = error as { code?: string; message?: string; detail?: string };
   if (typeof e.code === 'string' && /^PT\d{3}$/.test(e.code)) {
     return new HttpError(Number(e.code.slice(2)), e.message ?? 'error', e.detail ?? null);
   }
+  // Only the function name and the database's five-character state code are logged.
+  log('error', 'gateway.store_error', { fn, sqlstate: typeof e.code === 'string' ? e.code.slice(0, 16) : 'none' });
   return new HttpError(503, 'unavailable');
 }
 
@@ -56,7 +58,7 @@ export async function storeCall<T>(config: GatewayConfig, fn: string, args: unkn
     const result = await getPool(config).query({ text: `select gateway_api.${fn}(${list})`, values: args.map(encode), rowMode: 'array' });
     return (result.rows[0] as unknown[] | undefined)?.[0] as T;
   } catch (error) {
-    throw convert(error);
+    throw convert(error, fn);
   }
 }
 
@@ -88,6 +90,6 @@ export async function loadSessionRow(config: GatewayConfig, digest: Buffer, touc
     const result = await getPool(config).query<SessionRow>('select * from gateway_api.session_load($1, $2)', [digest, touch]);
     return result.rows[0] ?? null;
   } catch (error) {
-    throw convert(error);
+    throw convert(error, 'session_load');
   }
 }

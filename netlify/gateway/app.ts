@@ -189,7 +189,7 @@ export async function handle(request: Request, meta: RequestMeta = {}, env: Node
         method: request.method, path: redact(path), status: error.status, code: error.code, ms: Date.now() - started, correlationId,
       });
       // A dead session's cookie is cleared so the browser stops presenting it.
-      return errorResponse(error, correlationId, error.status === 401 ? clearedCookie() : undefined);
+      return errorResponse(error, correlationId, error.status === 401 && error.code === 'unauthenticated' ? clearedCookie() : undefined);
     }
     log('error', 'gateway.unhandled', { method: request.method, path: redact(path), correlationId, kind: error instanceof Error ? error.name : 'unknown' });
     return errorResponse(new HttpError(500, 'internal'), correlationId);

@@ -5,11 +5,14 @@
 -- =============================================================================
 
 -- ---------------------------------------------------------------------------
--- Provider lookups. Column-level SELECT only; the TOTP secret column is never granted.
+-- Provider lookups. Four tiny, fixed queries against the identity provider's own tables
+-- (sessions, factors, users). Those tables belong to the Auth service, have row level
+-- security with no policies, and the platform does not let the migration role pass its read
+-- access on to another role. So these four functions are the one place that runs with the
+-- migration role's rights: SECURITY DEFINER, empty search path, no dynamic SQL, returning
+-- only identifiers and flags (never a secret, never a TOTP seed), and executable only by
+-- the two definer roles that need them. The release invariants check all of this.
 -- ---------------------------------------------------------------------------
-grant select (id, user_id, aal, factor_id, not_after) on auth.sessions to portal_auth_reader;
-grant select (id, user_id, status, factor_type) on auth.mfa_factors to portal_auth_reader;
-grant select (id, email, banned_until, deleted_at, email_confirmed_at) on auth.users to portal_auth_reader;
 
 create or replace function portal_private.provider_session(p_session_id uuid)
 returns table (user_id uuid, aal text, factor_id uuid, live boolean)
@@ -403,18 +406,7 @@ create policy throttle_job on portal_private.throttle_counters for all to portal
 create policy profiles_job on portal_private.profiles for select to portal_job_definer using (true);
 create policy support_grants_job on portal_private.support_grants for all to portal_job_definer using (true) with check (true);
 
--- Provider lookup helpers run as the narrow reader and are callable only by definer roles.
-do $own$
-begin
-  execute 'grant create on schema portal_private to portal_auth_reader';
-  alter function portal_private.provider_session(uuid) owner to portal_auth_reader;
-  alter function portal_private.provider_factor(uuid) owner to portal_auth_reader;
-  alter function portal_private.provider_user(uuid) owner to portal_auth_reader;
-  alter function portal_private.provider_user_id_by_email(text) owner to portal_auth_reader;
-  execute 'revoke create on schema portal_private from portal_auth_reader';
-end
-$own$;
-
+-- Provider lookups are callable only by the definer roles that need them.
 revoke all on function portal_private.provider_session(uuid) from public;
 revoke all on function portal_private.provider_factor(uuid) from public;
 revoke all on function portal_private.provider_user(uuid) from public;
