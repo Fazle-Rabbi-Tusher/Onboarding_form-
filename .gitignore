@@ -1,0 +1,37 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+.vite/
+*.tsbuildinfo
+
+# Local-only state: generated keys, dev certificates, synthetic identity secrets, logs
+.local/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Supabase local state
+supabase/.temp/
+supabase/.branches/
+supabase/.env
+supabase/signing_keys.json
+
+# Netlify local state
+.netlify/
+
+# Test output
+playwright-report/
+test-results/
+blob-report/
+tests/.auth/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

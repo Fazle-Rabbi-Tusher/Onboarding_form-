@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "jsx": "react-jsx",
+    "types": ["node"]
+  },
+  "include": [
+    "netlify",
+    "shared",
+    "scripts",
+    "tests/unit",
+    "tests/db",
+    "tests/integration",
+    "tests/helpers",
+    "tests/fixtures",
+    "tests/e2e",
+    "supabase/functions/_shared",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "playwright.config.ts"
+  ],
+  "exclude": ["tests/unit/**/*.dom.test.tsx"]
+}
