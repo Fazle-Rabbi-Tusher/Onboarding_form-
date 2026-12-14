@@ -958,6 +958,12 @@ begin
   if v_change.proposed_by = v_ctx.user_id or v_change.subject_user_id = v_ctx.user_id then
     perform portal_private.fail(403, 'forbidden', 'independent_review_required');
   end if;
+  -- A client cannot go live with setup items outstanding.
+  if v_decision = 'approve' and v_change.kind = 'company_reactivate'
+     and exists (select 1 from portal.companies c where c.id = v_ctx.company_id and c.state = 'setup')
+     and cardinality(portal_private.setup_blockers(v_ctx.company_id)) > 0 then
+    perform portal_private.fail(409, 'setup_dependency', 'setup_incomplete');
+  end if;
   perform portal_private.consume_proof(v_ctx, p_proof, 'control_change.review', v_id, null,
     portal_private.jsonb_digest(jsonb_build_object('decision', v_decision)));
 

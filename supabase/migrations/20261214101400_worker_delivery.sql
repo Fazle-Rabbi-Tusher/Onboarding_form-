@@ -29,6 +29,12 @@ create index mock_tickets_reference on portal.mock_tickets (company_id, referenc
 grant select, update on portal.tasks to portal_job_definer;
 grant select on portal.request_requirements, portal.membership_authorities, portal.assignments to portal_job_definer;
 grant update on portal.memberships to portal_job_definer;
+grant select on portal_private.factor_bindings, portal_private.operators, portal_private.operator_permissions
+  to portal_job_definer;
+create policy bindings_job_read on portal_private.factor_bindings for select to portal_job_definer using (true);
+create policy operators_job_read on portal_private.operators for select to portal_job_definer using (true);
+create policy operator_permissions_job_read on portal_private.operator_permissions for select to portal_job_definer
+  using (true);
 create policy memberships_job_update on portal.memberships for update to portal_job_definer
   using (company_id = (select portal_private.job_company()))
   with check (company_id = (select portal_private.job_company()));
@@ -431,6 +437,51 @@ begin
 end;
 $$;
 
+-- A new authenticator is waiting for independent confirmation. Requester-only members are
+-- confirmed by their company administrator; anyone with a wider role, and every recovery,
+-- is confirmed by an IC Technology operator.
+create or replace function portal_private.job_begin_identity_review(
+  p_event portal.outbox_events, p_company portal.companies)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_binding portal_private.factor_bindings%rowtype;
+  v_recipients jsonb := '[]'::jsonb;
+begin
+  select * into v_binding from portal_private.factor_bindings
+  where id = portal_private.try_uuid(p_event.payload ->> 'binding_id');
+  if not found or v_binding.state <> 'pending_review' then
+    return portal_private.job_skip(p_event, 'state_changed');
+  end if;
+  if v_binding.recovery_case_id is null and not exists (
+    select 1 from portal.membership_roles r
+    where r.company_id = p_event.company_id and r.user_id = v_binding.user_id and r.role <> 'requester') then
+    v_recipients := portal_private.job_recipients(p_event.company_id,
+      array_remove(portal_private.job_role_users(p_event.company_id, 'company_admin'), v_binding.user_id));
+  end if;
+  if jsonb_array_length(v_recipients) = 0 then
+    select coalesce(jsonb_agg(jsonb_build_object('email', x.email_norm, 'name', x.display_name) order by x.email_norm), '[]'::jsonb)
+    into v_recipients
+    from (
+      select p.email_norm, p.display_name
+      from portal_private.operator_permissions op
+      join portal_private.operators o on o.user_id = op.user_id and o.state = 'active'
+      join portal_private.profiles p on p.user_id = op.user_id and p.disabled_at is null
+      where op.permission = 'control.identity.review' and op.user_id <> v_binding.user_id
+      order by p.email_norm
+      limit 25) x;
+  end if;
+  if jsonb_array_length(v_recipients) = 0 then
+    return portal_private.job_skip(p_event, 'no_recipients');
+  end if;
+  -- The message names the company only. Who is waiting is shown after sign-in.
+  return jsonb_build_object('action', 'send', 'kind', p_event.kind, 'template', 'identity_review_pending',
+    'recipients', v_recipients, 'message', jsonb_build_object('companyName', p_company.display_name));
+end;
+$$;
+
 create or replace function portal_private.job_begin_notify(p_event portal.outbox_events, p_company portal.companies)
 returns jsonb
 language plpgsql
@@ -442,6 +493,9 @@ declare
   v_users uuid[] := array[]::uuid[];
   v_recipients jsonb;
 begin
+  if v_template = 'identity_review_pending' then
+    return portal_private.job_begin_identity_review(p_event, p_company);
+  end if;
   select * into v_request from portal.requests
   where company_id = p_event.company_id and id = p_event.request_id;
   if v_request.id is null then

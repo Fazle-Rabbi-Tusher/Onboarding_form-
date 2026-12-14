@@ -50,6 +50,59 @@ as $$
     'emergencyProcedure', p_company.emergency_procedure, 'version', p_company.row_version);
 $$;
 
+-- What a client needs before it can go live. The same list drives the setup screen and
+-- the activation guard, so the two can never disagree.
+create or replace function portal_private.setup_checklist(p_company_id uuid)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'domainVerified', exists (select 1 from portal.company_domains d
+      where d.company_id = p_company_id and d.state = 'verified'),
+    'adminActive', exists (select 1 from portal.memberships m
+      join portal.membership_roles r on r.company_id = m.company_id and r.user_id = m.user_id
+      where m.company_id = p_company_id and m.state = 'active' and r.role = 'company_admin'),
+    'approverActive', exists (select 1 from portal.memberships m
+      join portal.membership_roles r on r.company_id = m.company_id and r.user_id = m.user_id
+      where m.company_id = p_company_id and m.state = 'active' and r.role = 'approver'),
+    'technicianAssigned', exists (select 1 from portal.memberships m
+      join portal.membership_roles r on r.company_id = m.company_id and r.user_id = m.user_id
+      where m.company_id = p_company_id and m.state = 'active' and r.role = 'technician'),
+    'formsPublished', (select count(*) from portal.forms f
+      where f.company_id = p_company_id and f.published_version is not null),
+    'catalogueReady', exists (select 1 from portal.products p
+      where p.company_id = p_company_id and p.active),
+    'stockBaselined', not exists (select 1 from portal.products p
+      join portal.stock s on s.company_id = p.company_id and s.product_id = p.id
+      where p.company_id = p_company_id and p.active and p.model = 'seat' and s.usage_state <> 'verified'),
+    'mappingApproved', exists (select 1 from portal.integration_mappings im
+      where im.company_id = p_company_id and im.state = 'approved'),
+    'escalationContact', exists (select 1 from portal.company_contacts cc
+      where cc.company_id = p_company_id and cc.active and cc.kind = 'escalation' and cc.verified_at is not null),
+    'fallbackContact', exists (select 1 from portal.company_contacts cc
+      where cc.company_id = p_company_id and cc.active and cc.kind = 'fallback' and cc.verified_at is not null),
+    'retentionConfigured', (select count(*) from portal.retention_settings rs
+      where rs.company_id = p_company_id) >= 8,
+    'emergencyProcedure', exists (select 1 from portal.companies c
+      where c.id = p_company_id and c.emergency_procedure is not null));
+$$;
+
+-- The items that block activation. Catalogue and stock baselines are advisory: a client
+-- with no licensed products can still go live.
+create or replace function portal_private.setup_blockers(p_company_id uuid)
+returns text[]
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(array_agg(k.key order by k.key), array[]::text[])
+  from jsonb_each(portal_private.setup_checklist(p_company_id)) k
+  where k.key not in ('catalogueReady', 'stockBaselined')
+    and (k.value = 'false'::jsonb or k.value = '0'::jsonb);
+$$;
+
 create or replace function api.company_get(p_ctx jsonb)
 returns jsonb
 language plpgsql
@@ -60,39 +113,9 @@ as $$
 declare
   v_ctx portal_private.ctx_t := portal_private.company_ctx(p_ctx);
   v_company portal.companies%rowtype;
-  v_checklist jsonb;
 begin
   perform portal_private.require_perm(v_ctx, 'company.settings.read');
   select * into v_company from portal.companies where id = v_ctx.company_id;
-
-  v_checklist := jsonb_build_object(
-    'domainVerified', exists (select 1 from portal.company_domains d
-      where d.company_id = v_ctx.company_id and d.state = 'verified'),
-    'adminActive', exists (select 1 from portal.memberships m
-      join portal.membership_roles r on r.company_id = m.company_id and r.user_id = m.user_id
-      where m.company_id = v_ctx.company_id and m.state = 'active' and r.role = 'company_admin'),
-    'approverActive', exists (select 1 from portal.memberships m
-      join portal.membership_roles r on r.company_id = m.company_id and r.user_id = m.user_id
-      where m.company_id = v_ctx.company_id and m.state = 'active' and r.role = 'approver'),
-    'technicianAssigned', exists (select 1 from portal.memberships m
-      join portal.membership_roles r on r.company_id = m.company_id and r.user_id = m.user_id
-      where m.company_id = v_ctx.company_id and m.state = 'active' and r.role = 'technician'),
-    'formsPublished', (select count(*) from portal.forms f
-      where f.company_id = v_ctx.company_id and f.published_version is not null),
-    'catalogueReady', exists (select 1 from portal.products p
-      where p.company_id = v_ctx.company_id and p.active),
-    'stockBaselined', not exists (select 1 from portal.products p
-      join portal.stock s on s.company_id = p.company_id and s.product_id = p.id
-      where p.company_id = v_ctx.company_id and p.active and p.model = 'seat' and s.usage_state <> 'verified'),
-    'mappingApproved', exists (select 1 from portal.integration_mappings im
-      where im.company_id = v_ctx.company_id and im.state = 'approved'),
-    'escalationContact', exists (select 1 from portal.company_contacts cc
-      where cc.company_id = v_ctx.company_id and cc.active and cc.kind = 'escalation' and cc.verified_at is not null),
-    'fallbackContact', exists (select 1 from portal.company_contacts cc
-      where cc.company_id = v_ctx.company_id and cc.active and cc.kind = 'fallback' and cc.verified_at is not null),
-    'retentionConfigured', (select count(*) from portal.retention_settings rs
-      where rs.company_id = v_ctx.company_id) >= 8,
-    'emergencyProcedure', v_company.emergency_procedure is not null);
 
   return jsonb_build_object(
     'company', portal_private.company_json(v_company),
@@ -100,7 +123,8 @@ begin
         'domain', d.domain, 'state', d.state, 'method', d.verification_method,
         'verifiedAt', d.verified_at, 'addedByMe', d.added_by = v_ctx.user_id) order by d.domain), '[]'::jsonb)
       from portal.company_domains d where d.company_id = v_ctx.company_id and d.state <> 'removed'),
-    'checklist', v_checklist,
+    'checklist', portal_private.setup_checklist(v_ctx.company_id),
+    'blockers', to_jsonb(portal_private.setup_blockers(v_ctx.company_id)),
     'scannerConfigured', (select pf.enabled from portal_private.platform_flags pf where pf.flag = 'scanner_configured'));
 end;
 $$;
