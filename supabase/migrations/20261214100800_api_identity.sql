@@ -1080,7 +1080,8 @@ begin
     update portal_private.factor_bindings set
       state = 'rejected', reviewed_by = p_ctx.user_id, reviewed_at = now()
     where id = p_binding.id;
-    return jsonb_build_object('bindingId', p_binding.id, 'state', 'rejected', 'factorIdToRemove', p_binding.factor_id);
+    return jsonb_build_object('bindingId', p_binding.id, 'state', 'rejected',
+      'factorIdToRemove', p_binding.factor_id, 'userId', p_binding.user_id);
   end if;
 
   update portal_private.factor_bindings set
