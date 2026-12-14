@@ -498,6 +498,53 @@ begin
 end;
 $$;
 
+-- Links a catalogue product to the vendor's own SKU so read-only totals can be matched.
+-- Switching the source never changes a count: counts move only on a verified snapshot.
+create or replace function api.product_source_set(p_ctx jsonb, p_payload jsonb, p_expected_version integer)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ctx portal_private.ctx_t := portal_private.company_ctx(p_ctx);
+  v_id uuid := portal_private.try_uuid(p_payload ->> 'productId');
+  v_source text := p_payload ->> 'source';
+  v_sku text := nullif(lower(btrim(coalesce(p_payload ->> 'externalSkuId', ''))), '');
+  v_product portal.products%rowtype;
+begin
+  perform portal_private.require_perm(v_ctx, 'stock.source.manage');
+  perform portal_private.require_fresh_step_up(v_ctx);
+  if v_source is null or v_source not in ('manual', 'graph') then
+    perform portal_private.fail(422, 'validation', 'source');
+  end if;
+  if v_source = 'graph' and (v_sku is null or v_sku !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') then
+    perform portal_private.fail(422, 'validation', 'externalSkuId');
+  end if;
+  select * into v_product from portal.products where company_id = v_ctx.company_id and id = v_id for update;
+  if not found then
+    perform portal_private.fail(404, 'not_found');
+  end if;
+  if v_product.model <> 'seat' then
+    perform portal_private.fail(409, 'conflict', 'not_seat_product');
+  end if;
+  if v_source = 'graph' and exists (
+    select 1 from portal.products p
+    where p.company_id = v_ctx.company_id and p.id <> v_id and p.external_sku_id = v_sku) then
+    perform portal_private.fail(409, 'conflict', 'sku_already_linked');
+  end if;
+  update portal.products set source = v_source, external_sku_id = case when v_source = 'graph' then v_sku end
+  where company_id = v_ctx.company_id and id = v_id and row_version = p_expected_version
+  returning * into v_product;
+  if not found then
+    perform portal_private.fail(409, 'stale');
+  end if;
+  perform portal_private.audit_write(v_ctx.company_id, v_ctx.user_id, portal_private.actor_kind(v_ctx),
+    'catalogue.product_source', 'product', v_id, 'success', jsonb_build_object('source', v_source));
+  return portal_private.product_json(v_ctx.company_id, v_product, true, true, false);
+end;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- Scheduler. The database only knocks on the private worker's door; the worker does the
 -- work with its own least-privileged login. Without the two Vault entries this is a no-op,
