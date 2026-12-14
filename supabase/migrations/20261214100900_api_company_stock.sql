@@ -1355,6 +1355,7 @@ begin
     end if;
     update portal.stock set
       contracted = v_contracted, assignable = v_assignable, used = v_used,
+      outstanding_assign = 0, outstanding_release = 0,
       usage_state = case when v_used is null then 'unknown' else 'verified' end,
       last_verified_at = case when v_used is null then last_verified_at else now() end,
       verified_source = 'manual', version = version + 1, updated_at = now()
@@ -1395,6 +1396,7 @@ begin
     end if;
     update portal.stock set
       used = v_used, usage_state = 'verified', last_verified_at = now(), verified_source = 'manual',
+      outstanding_assign = 0, outstanding_release = 0,
       version = version + 1, updated_at = now()
     where company_id = v_ctx.company_id and product_id = v_product_id
     returning * into v_stock;
