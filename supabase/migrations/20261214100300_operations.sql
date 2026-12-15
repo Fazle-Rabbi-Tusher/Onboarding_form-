@@ -8,7 +8,7 @@
 -- Audit. Append-only. `detail` only ever holds allowlisted short machine values
 -- (portal_private.audit_write enforces this). No answers, codes, cookies, secrets,
 -- free text or names. Rows are sealed into a per-company hash chain by a worker so that
--- later tampering with a sealed row is detectable (docs/security/audit.md).
+-- later tampering with a sealed row is detectable (docs/THREAT-MODEL.md, T13).
 -- ---------------------------------------------------------------------------
 create table portal.audit_events (
   id bigint generated always as identity primary key,

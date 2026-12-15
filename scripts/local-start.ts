@@ -9,7 +9,7 @@ async function main(): Promise<void> {
     console.log('Starting the local Supabase stack (first run downloads container images)...');
     const started = await supabaseCli(['start', '-x', STACK_EXCLUDES], true);
     if (started.code !== 0) {
-      fail('The local stack did not start. Is Docker running? See docs/operations/local.md for help.');
+      fail('The local stack did not start. Is Docker running? See docs/OPERATIONS.md for help.');
     }
     status = await stackStatus();
   }

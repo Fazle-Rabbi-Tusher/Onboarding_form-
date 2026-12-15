@@ -291,7 +291,7 @@ create table portal_private.throttle_counters (
 );
 create index throttle_counters_window on portal_private.throttle_counters (window_start);
 
--- One-time bootstrap record for the first operator (docs/operations/bootstrap.md).
+-- One-time bootstrap record for the first operator (docs/OPERATIONS.md).
 create table portal_private.bootstrap_log (
   id integer primary key generated always as identity,
   action text not null,

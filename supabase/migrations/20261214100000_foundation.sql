@@ -2,7 +2,7 @@
 -- 20261214100000_foundation.sql
 -- Roles, schemas, default privileges and shared helpers.
 --
--- Trust model (see docs/architecture.md):
+-- Trust model (see docs/ARCHITECTURE.md):
 --   * `api`            exposed through the Data API. Guarded functions only. EXECUTE for
 --                      `authenticated`; nothing for `anon`.
 --   * `portal`         tenant tables. Never exposed. No table privileges for API roles.
@@ -33,7 +33,7 @@ begin
     create role portal_job_definer nologin noinherit;
   end if;
   -- Login roles. Created without a password: an operator sets one out of band
-  -- (docs/operations/setup.md). They can only EXECUTE their own schema's functions.
+  -- (docs/OPERATIONS.md). They can only EXECUTE their own schema's functions.
   if not exists (select 1 from pg_catalog.pg_roles where rolname = 'portal_gateway') then
     create role portal_gateway login noinherit connection limit 30;
   end if;
