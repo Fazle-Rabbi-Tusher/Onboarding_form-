@@ -1,14 +1,19 @@
 // Revise a request: Riley changes one answer on her own submitted request, the request goes back
 // for approval as a new revision, and nobody else can revise or even open it.
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
-import { PEOPLE, daysAhead, settle, shot, signIn, uniqueSuffix, type Signed } from './helpers.ts';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { PEOPLE, daysAhead, expectStep, settle, shot, signIn, uniqueSuffix, type Signed } from './helpers.ts';
 
 test.describe.configure({ mode: 'serial' });
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
 // @axe-core/playwright resolves a different playwright-core than the runner; the calls are the same.
 type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
+
+/** The value next to a label in the Summary card. */
+function summaryValue(page: Page, label: string): Locator {
+  return page.locator('.dl-row').filter({ has: page.getByText(label, { exact: true }) }).locator('dd').first();
+}
 
 let riley: Signed;
 let avery: Signed;
@@ -37,7 +42,7 @@ test('Riley raises a New starter that awaits approval', async () => {
   await page.getByLabel('Job title').fill('Drafter');
   for (let step = 2; step <= 6; step += 1) {
     await page.getByRole('button', { name: 'Continue' }).click();
-    await expect(page.getByText(`Step ${step} of`)).toBeVisible();
+    await expectStep(page, step);
   }
   await page.getByRole('textbox', { name: 'Date' }).fill(daysAhead(14));
   await expect(page.getByText(/Understood as/)).toBeVisible();
@@ -51,7 +56,7 @@ test('Riley raises a New starter that awaits approval', async () => {
   await expect(page.getByRole('heading', { level: 1 })).toContainText(reference);
   requestUrl = page.url();
   await settle(page);
-  await expect(page.getByText('Revision', { exact: true }).locator('xpath=following-sibling::dd')).toHaveText('1');
+  await expect(summaryValue(page, 'Revision')).toHaveText('1');
 });
 
 test('Avery, the approver, is offered Approve but no Revise request button', async () => {
@@ -101,8 +106,8 @@ test('Riley revises the job title, sees the success banner, revision 2 and await
 
   await page.reload();
   await settle(page);
-  await expect(page.getByText('Revision', { exact: true }).locator('xpath=following-sibling::dd')).toHaveText('2');
-  await expect(page.getByText('Status', { exact: true }).locator('xpath=following-sibling::dd')).toHaveText('Awaiting approval');
+  await expect(summaryValue(page, 'Revision')).toHaveText('2');
+  await expect(summaryValue(page, 'Status')).toHaveText('Awaiting approval');
   await expect(page.getByText(newTitle).first()).toBeVisible();
   await expect(page.getByText('Job title corrected after the offer letter was updated.')).toBeVisible();
 });

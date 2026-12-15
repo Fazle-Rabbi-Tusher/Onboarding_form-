@@ -27,7 +27,7 @@ test('Olivia requests support access to Acacia and waits for another operator', 
   await page.getByRole('button', { name: 'Request support access' }).click();
   const dialog = page.getByRole('dialog', { name: 'Request support access' });
   await dialog.getByLabel('Find the company').fill('Acacia');
-  await dialog.getByLabel('Company').selectOption({ label: 'Acacia Architects' });
+  await dialog.getByLabel(/^Company/).selectOption({ label: 'Acacia Architects' });
   await dialog.getByLabel('Reason').selectOption({ label: 'A request is stuck' });
   await dialog.getByLabel('Reference').fill(reference);
   await dialog.getByLabel('Read requests in the work queue').check();

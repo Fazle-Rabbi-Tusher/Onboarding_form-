@@ -259,6 +259,11 @@ export async function anonymous(browser: Browser, viewport = { width: 1280, heig
   return { context, page, problems };
 }
 
+/** The wizard says "Step N of M" in more than one place (progress line and compact stepper), so take the first. */
+export async function expectStep(page: Page, step: number): Promise<void> {
+  await expect(page.getByText(new RegExp(`^Step ${step} of \\d+`)).filter({ visible: true }).first()).toBeVisible();
+}
+
 /**
  * The address of one of Riley's requests. When Riley has none yet (a fresh database), a minimal
  * New starter is raised through the screens so that tests which only need "a request" can run.
@@ -277,7 +282,7 @@ export async function aRequestUrl(page: Page): Promise<string> {
   await page.getByLabel('Job title').fill('Drafter');
   for (let step = 2; step <= 6; step += 1) {
     await page.getByRole('button', { name: 'Continue' }).click();
-    await expect(page.getByText(`Step ${step} of`)).toBeVisible();
+    await expectStep(page, step);
   }
   await page.getByRole('textbox', { name: 'Date' }).fill(daysAhead(14));
   await expect(page.getByText(/Understood as/)).toBeVisible();

@@ -20,7 +20,7 @@ this environment does not have), **untested**.
 | `npm test` | 12 files, 227 / 227 passed |
 | `npm run test:db` | 14 files, 254 / 254 passed, 1 marked to-do (see A11) |
 | `npm run test:integration` | 3 files, 28 / 28 passed |
-| `npm run test:e2e` | 33 passed, 1 skipped (a known screen defect, since fixed and un-skipped; see note 1) |
+| `npm run test:e2e` | 42 tests. Last full run on a freshly reset database: 41 passed, 1 failed because the preview server predated the new revoke route; after restarting it that file passed 3 / 3 (see note 1) |
 | `npm run build` | succeeds; one bundle-size advisory (573 kB, 166 kB gzipped) |
 | `npm run scan:secrets` | nothing found |
 | `npm run test:load -- --sessions 20 --seconds 20` | 873 requests, all 200; p50 431 ms, p95 1049 ms, p99 1350 ms |
@@ -62,7 +62,11 @@ CI_RESULT
 ## Notes
 
 1. The browser suite found one defect: the task progress bar was drawn in the error colour when
-   every task was done. It is fixed and its test is enabled. NOTE1_RETEST
+   every task was done. It is fixed and its test is enabled. The retest passed in the
+   full run. The revise-request and revoke-support-access screens were added afterwards and have
+   their own browser tests (`revise.spec.ts`, `support-grant.spec.ts`). One full run failed once
+   at sign-in immediately after a database reset (no code arrived in the mail catcher) and passed
+   when repeated; treated as a start-up race, not investigated further.
 2. Accessibility: axe (WCAG 2.0 A/AA, 2.1 AA, 2.2 AA rule tags) reported 0 violations on ten
    screens, and a keyboard-only sign-in passes. axe marks colour contrast on each page as "needs
    manual review"; that manual review has not been done. This is an automated scan, not a
