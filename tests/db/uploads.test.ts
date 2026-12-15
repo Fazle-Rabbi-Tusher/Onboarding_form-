@@ -91,6 +91,9 @@ describe('A11 uploads', () => {
     expect(await one<boolean>('select attachments_enabled from portal.companies where id = $1', [w.company])).toBe(true);
   });
 
+  // Not run: the scanner flag is platform-wide state shared with other processes, which must not be switched off here.
+  it.todo('refuses to enable attachments for a company while no scanner is configured (api.company_update, 409 scanner_not_configured)');
+
   it('refuses a file type that is not allowed, and a malformed digest', async () => {
     const bytes = randomBytes(16);
     await expectApiError(withScanner(() => register(requester, bytes, 'macro.exe')), 422, 'validation', 'displayName');

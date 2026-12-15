@@ -1,34 +1,33 @@
 # Build progress
 
-Last updated: 15 December 2026, 02:35 UTC. Overall: **about 60 % complete.**
+Last updated: 15 December 2026. Overall: **about 95 % of the local build is complete.** Nothing
+is deployed; going live is a separate, later step that needs its own approval.
 
-How the work is split, as requested: the planning model plans and reviews, the coding model
-(Opus) builds, the testing model (Sonnet) writes and runs tests.
+How the work was split, as requested: the planning model planned and reviewed, the coding model
+(Opus) built, the testing model (Sonnet) wrote and ran tests.
 
-| # | Area | Status | Done | Evidence so far |
-|---|------|--------|------|-----------------|
-| 1 | Database: 18 migrations, row-level security on every table, 235 checked functions | Built | 95 % | Clean rebuild + static check: 0 errors; invariant check `ok` |
-| 2 | Sign-in: invite-only email code + authenticator, sessions, step-up | Built | 90 % | 13 / 13 integration tests pass against the real local identity service |
-| 3 | API gateway (`/api/*`, 120 routes): CSRF, origin checks, idempotency, throttling | Built | 90 % | 11 / 11 workflow integration tests pass |
-| 4 | Licence stock arithmetic (the 100 / 92 Bluebeam example, last-seat race) | Built | 95 % | 9 / 9 database tests pass |
-| 5 | Database acceptance tests A01–A22 | In progress (testing model) | 45 % | 5 files written, being completed |
-| 6 | Background worker: helpdesk tickets (mock, email, ConnectWise contract), emails, file scan, Graph licence sync | In progress (coding model) | 60 % | Code on disk, being finished and tested |
-| 7 | Browser app core: API client, session and cross-tab safety, sign-in screens | Built | 90 % | Type-check, lint and production build clean |
-| 8 | Request screens: dashboard, list, new request (dynamic per-company form) | Built | 85 % | Type-check clean; browser test pending |
-| 9 | Request detail, inventory, CSV import, catalogue, employees, form builder | In progress (coding model) | 10 % | |
-| 10 | Company administration: people, invitations, settings, domains, retention, helpdesk mapping | In progress (coding model) | 10 % | |
-| 11 | IC workspace: companies, operators, support access, connection health, audit, account | In progress (coding model) | 10 % | |
-| 12 | Look and feel matched to the current onboarding site (charcoal rail, orange accent, guided steps) | In progress (coding model) | 15 % | Reference captured, fonts self-hosted |
-| 13 | Local commands (`local:start`, `db:reset:local`, `dev`), seeded demo people | Written, not yet run end to end | 50 % | |
-| 14 | Browser end-to-end tests and accessibility scan | Not started | 0 % | |
-| 15 | Deployment files: `netlify.toml`, `.env.example`, CI workflow | Not started | 0 % | |
-| 16 | Documents: threat model, operations and first-operator setup, rollback, costs, ASVS mapping, acceptance report | Not started | 5 % | |
+| # | Area | Status | Evidence |
+|---|------|--------|----------|
+| 1 | Database: 18 migrations, row-level security forced on every table, 235 statically checked functions | Done | Clean rebuild; static check 0 errors; invariant check `ok` |
+| 2 | Sign-in: invite-only email code + authenticator app, sessions, step-up, reviewed recovery | Done | Database, integration and browser tests pass |
+| 3 | API gateway (`/api/*`, 119 routes): CSRF, origin checks, strict input, idempotency, throttling | Done | 28 / 28 integration tests |
+| 4 | Licence stock arithmetic (100 / 92 example, last-seat race) | Done | Database tests pass |
+| 5 | Database acceptance tests | Done | 14 files, 254 / 254 pass, 1 to-do |
+| 6 | Background worker: helpdesk tickets, email, file scan, licence sync (all simulated) | Done locally | Unit and integration tests pass; the hosted (Deno) entry point has never been executed |
+| 7 | Browser app: sign-in, dashboard, guided request forms, request detail and revise, inventory, CSV import, catalogue, employees, form builder, people, company settings, IC workspace, audit, account | Done | Type-check, lint, build clean; browser tests |
+| 8 | Look and feel matched to the current onboarding site | Done | Screens reviewed against the reference |
+| 9 | Local commands (`local:start`, `db:reset:local`, `dev`, `preview:gateway`) and 13 seeded fictional people | Done | Each command run here |
+| 10 | Browser end-to-end, accessibility and mobile tests | Done | 33 passed on the last full run; two new screens being retested |
+| 11 | Deployment files: `netlify.toml`, `.env.example`, CI workflow | Written | Header parity test passes; never deployed |
+| 12 | Documents: architecture, threat model, operations, ASVS mapping, acceptance record, API description | Done | `docs/` |
+| 13 | Load check | Partly | 20 sessions locally, p95 1.05 s, no errors; the 100-company scenario is not run |
 
 ## What is simulated
 Everything external runs in mock mode with outbound traffic off: helpdesk (ConnectWise),
 Microsoft Graph, file scanning and outbound email (captured by a local mailbox). No real
 credentials, client data or paid services have been used.
 
-## Not yet verified
-No browser has driven the finished screens yet, nothing is deployed, and no claim of
-production readiness or compliance is made.
+## Not verified
+Nothing is deployed. No restore drill, no real scanner, no real helpdesk or Microsoft tenant, no
+manual accessibility or penetration review. See [`ACCEPTANCE.md`](ACCEPTANCE.md) for each check's
+status. No claim of production readiness or compliance is made.

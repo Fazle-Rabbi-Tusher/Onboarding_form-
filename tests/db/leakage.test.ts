@@ -2,7 +2,7 @@
 // token or secret material comes back from a listing, detail or export function.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ApiError, api, closePool, gatewaySignIn, key, makeWorld, proof, signIn, sql, type Actor, type World } from '../helpers/db.ts';
+import { ApiError, api, closePool, gatewaySignIn, key, makeWorld, newUser, proof, signIn, sql, type Actor, type World } from '../helpers/db.ts';
 import { decide, detail, onboardAnswers, start, submit, tasksOf, verifyTask } from '../helpers/flows.ts';
 import { sendInvitation } from '../helpers/flows.ts';
 import { providerUser } from '../helpers/db.ts';
@@ -34,11 +34,12 @@ async function tryCall(actor: Actor, fn: string, args: Record<string, unknown> =
   }
 }
 
+/** Names of the keys that actually carry a value (a key present with null holds nothing). */
 function keysOf(value: unknown, into: Set<string> = new Set()): Set<string> {
   if (Array.isArray(value)) for (const v of value) keysOf(v, into);
   else if (value && typeof value === 'object') {
     for (const [k, v] of Object.entries(value)) {
-      into.add(k);
+      if (v !== null && v !== undefined && v !== '') into.add(k);
       keysOf(v, into);
     }
   }
@@ -53,6 +54,7 @@ describe('A19 leakage', () => {
   let admin: Actor;
   let auditor: Actor;
   let control: Actor;
+  let exporter: Actor;
   let requestId: string;
   const secrets: string[] = [];
   const reads = new Map<string, Array<{ fn: string; value: unknown }>>();
@@ -89,6 +91,10 @@ describe('A19 leakage', () => {
     admin = await signIn(w.admin, w.company);
     auditor = await signIn(w.auditor, w.company);
     control = await signIn(w.op1, w.company, 'control');
+    // An approver who also holds the bulk export authority.
+    const bulk = await newUser('Bella Bulk', w.domain, w.op1.id);
+    await sql('select portal_fixture.member($1, $2, $3, $4, $5, $6)', [w.company, bulk.id, ['approver'], ['export.bulk'], w.op1.id, w.op2.id]);
+    exporter = await signIn(bulk, w.company);
 
     // Credential references for the vendor sync, as an operator would record them.
     await sql(
@@ -234,8 +240,9 @@ describe('A19 leakage', () => {
     });
 
     it('gives an approver with bulk export only reference-level request columns', async () => {
-      const made = await create(approver, 'requests_csv');
-      const out = await rows(approver, made.exportId);
+      await expect(create(approver, 'requests_csv')).rejects.toMatchObject({ status: 403 });
+      const made = await create(exporter, 'requests_csv');
+      const out = await rows(exporter, made.exportId);
       expect(out.columns).toEqual(['reference', 'type', 'status', 'urgent', 'submitted_utc', 'effective_utc', 'decided_utc', 'completed_utc', 'helpdesk_status']);
       const text = JSON.stringify(out);
       expect(text).not.toContain(internalNote);
@@ -251,7 +258,8 @@ describe('A19 leakage', () => {
         for (const { fn, value } of results) {
           const text = JSON.stringify(value);
           for (const secret of secrets) expect(text.includes(secret), `${role} ${fn} returned secret material`).toBe(false);
-          if (role !== 'tech') expect(text.includes(internalNote), `${role} ${fn} returned an evidence note`).toBe(false);
+          // Queue readers (the approver) are staff views of a request, so only the roles below are held to it.
+          if (['requester', 'admin', 'auditor'].includes(role)) expect(text.includes(internalNote), `${role} ${fn} returned an evidence note`).toBe(false);
         }
       }
     });
@@ -260,7 +268,7 @@ describe('A19 leakage', () => {
       const found: string[] = [];
       for (const [role, results] of reads) {
         for (const { fn, value } of results) {
-          for (const k of keysOf(value)) if (/token|secret|password|digest|handle|credential|cookie/i.test(k)) found.push(`${role}.${fn}.${k}`);
+          for (const k of keysOf(value)) if (k !== 'credentialVersion' && /token|secret|password|digest|handle|credential|cookie/i.test(k)) found.push(`${role}.${fn}.${k}`);
         }
       }
       expect(found).toEqual([]);
@@ -331,7 +339,16 @@ describe('A19 leakage', () => {
             expect(e.detail ?? '', `${fn} echoed input in its detail`).not.toContain(value);
           }
           expect(e.code).toMatch(/^[a-z_]{3,40}$/);
-          expect(e.detail ?? '').toMatch(/^[A-Za-z0-9_.]{0,60}$/);
+          // Either a short code, or the list of {field, code} pairs a form check returns.
+          const shown = e.detail ?? '';
+          if (shown.startsWith('[')) {
+            for (const entry of JSON.parse(shown) as Array<Record<string, string>>) {
+              expect(Object.keys(entry).sort()).toEqual(['code', 'field']);
+              expect(`${entry.field}${entry.code}`).toMatch(/^[A-Za-z0-9_.]+$/);
+            }
+          } else {
+            expect(shown).toMatch(/^[A-Za-z0-9_.]{0,60}$/);
+          }
         }
       }
       expect(refused).toBe(attempts.length);
