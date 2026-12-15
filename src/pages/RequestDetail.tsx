@@ -141,6 +141,7 @@ function Actions({ data }: { data: RequestDetailData }) {
         danger busy={cancel.busy}
         onConfirm={() => {
           if (reasonCode) void cancel.run();
+          else setReasonError('Choose a reason.');
         }}
         onClose={() => {
           close();
@@ -148,7 +149,10 @@ function Actions({ data }: { data: RequestDetailData }) {
         }}
       >
         {request.state === 'in_progress' ? <p>Work has already started, so this asks for a cancellation review. Work pauses until it is decided.</p> : <p>The request will be closed and no work will be done.</p>}
-        <SelectField label="Reason" required value={reasonCode} placeholder="Choose…" options={CANCEL_REASONS} onChange={setReasonCode} />
+        <SelectField label="Reason" required value={reasonCode} placeholder="Choose…" options={CANCEL_REASONS} error={reasonError} onChange={(value) => {
+          setReasonCode(value);
+          setReasonError(null);
+        }} />
         <ActionError error={cancel.error} />
       </ConfirmDialog>
 
@@ -202,7 +206,7 @@ function Detail({ data }: { data: RequestDetailData }) {
         {request.subjectLabel ?? data.subject?.name ?? ''}
       </PageHeader>
       <div className="stack">
-        <p className="row" role="status">
+        <p className="row">
           <span className="saved">{request.reference}</span><span aria-hidden="true">·</span><span>{kind}</span><span aria-hidden="true">·</span>
           <RequestFlags row={request} />
         </p>

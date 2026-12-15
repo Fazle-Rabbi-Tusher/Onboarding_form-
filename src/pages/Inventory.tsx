@@ -205,6 +205,7 @@ export function InventoryDetail() {
   const query = useApi<StockDetail>(/^[0-9a-f-]{36}$/i.test(id) ? `/stock/${id}` : null);
   const refresh = useCommand(async () => {
     await api.post('/stock/refresh', { productId: id });
+    return true;
   });
   const [refreshed, setRefreshed] = useState(false);
   return (
@@ -241,7 +242,7 @@ export function InventoryDetail() {
                   </>
                 )}
               </Card>
-              {session.can('stock.reconcile') && product.model === 'seat' ? <Reconcile key={`${product.id}:${s.version ?? 0}`} product={product} /> : null}
+              {session.can('stock.reconcile') && product.model === 'seat' ? <Reconcile key={product.id} product={product} /> : null}
               <Card title="Named holders">
                 <DataTable caption="Named seat holders" rows={assignments} rowKey={(a) => a.id} empty="No named holders recorded." columns={[
                   { key: 'who', header: 'Holder', render: (a) => a.holder ?? 'Not identified' },

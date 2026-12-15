@@ -165,7 +165,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
   position: relative; display: flex; align-items: center; gap: 0.8rem; min-height: 2.75rem;
   padding: 0.45rem 0.7rem; border-radius: 12px; color: var(--on-dark); text-decoration: none; font-weight: 500;
 }
-.railnav a::before { content: ''; flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; border: 2px solid var(--on-dark-2); }
+.railnav a::before { content: ''; flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: rgb(255 255 255 / 28%); }
 .railnav a:hover { background: rgb(255 255 255 / 6%); color: #ffffff; }
 .railnav a[aria-current='page'] { background: rgb(255 255 255 / 9%); color: #ffffff; font-weight: 650; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%); }
 .railnav a[aria-current='page']::before { background: var(--pumpkin); border-color: var(--pumpkin); box-shadow: 0 0 0 4px rgb(254 127 45 / 25%); }
