@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 // The portal in a real browser: sign in with an emailed code, raise a new starter step by
 // step, see the helpdesk email, and edit licence counts as IC Technology.
 import AxeBuilder from '@axe-core/playwright';
@@ -53,10 +54,33 @@ test('a client raises a new starter, a seat is taken and the helpdesk is emailed
   await noViolations(page);
   await page.getByRole('button', { name: 'Continue' }).click();
 
-  for (const heading of ['Contact details', 'Manager and business', 'Email and collaboration']) {
+  for (const heading of ['Contact details', 'Manager and business']) {
     await expect(page.getByRole('heading', { name: heading, level: 2 })).toBeVisible();
     await page.getByRole('button', { name: 'Continue' }).click();
   }
+
+  // Access: several entries per question, or Not applicable.
+  await expect(page.getByRole('heading', { name: 'Access', level: 2 })).toBeVisible();
+  const groups = page.getByRole('textbox', { name: 'Email / distribution groups' });
+  await groups.fill('All Staff');
+  await groups.press('Enter');
+  await groups.fill('Operations Team');
+  await page.getByRole('button', { name: 'Add to Email / distribution groups' }).click();
+  await groups.fill('all staff');
+  await groups.press('Enter');
+  await expect(page.getByRole('list', { name: 'Email / distribution groups: added' }).getByRole('listitem')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Remove Operations Team' }).click();
+  await groups.fill('Design Studio');
+  await groups.press('Enter');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('2 things to fix before this can be sent')).toBeVisible();
+  await expect(page.getByText('Add at least one, or choose Not applicable.').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Not applicable for Shared mailbox access' }).click();
+  await expect(page.getByRole('button', { name: 'Not applicable for Shared mailbox access' })).toHaveAttribute('aria-pressed', 'true');
+  // An entry typed but not yet added is kept when moving on.
+  await page.getByRole('textbox', { name: 'SharePoint / Teams permissions' }).fill('Project Site');
+  await noViolations(page);
+  await page.getByRole('button', { name: 'Continue' }).click();
 
   await expect(page.getByRole('heading', { name: 'Licences and software' })).toBeVisible();
   await expect(page.getByLabel('Adobe Acrobat — None free')).toBeDisabled();
@@ -83,6 +107,9 @@ test('a client raises a new starter, a seat is taken and the helpdesk is emailed
   expect(mail.subject).toBe(`${reference} New starter: Jordan Lee (${company.name})`);
   expect(mail.cc).toEqual([email]);
   expect(mail.text).toContain('Job title: Graduate architect');
+  expect(mail.text).toContain('Email / distribution groups: \n  All Staff\n  Design Studio');
+  expect(mail.text).toContain('Shared mailbox access: Not applicable');
+  expect(mail.text).toContain('SharePoint / Teams permissions: Project Site');
   expect(mail.text).toContain('Seat taken: Microsoft 365 (now 2 of 4 used)');
   expect(await seats(company.licences['Microsoft 365'] as string)).toEqual({ total: 4, used: 2 });
 
@@ -111,4 +138,48 @@ test('IC Technology staff edit a company’s licence count', async ({ page }) =>
   await expect(page.getByText('total 10 → 15')).toBeVisible();
   await noViolations(page);
   expect(await seats(company.licences['Microsoft 365'] as string)).toEqual({ total: 15, used: 9 });
+});
+
+/** A small wordmark drawn in the browser, as PNG bytes. */
+async function demoLogo(page: Page, text: string): Promise<Buffer> {
+  const dataUrl = await page.evaluate((label) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 360;
+    canvas.height = 96;
+    const g = canvas.getContext('2d') as CanvasRenderingContext2D;
+    g.fillStyle = '#2e7d4f';
+    g.beginPath();
+    g.arc(48, 48, 34, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#1d3340';
+    g.font = 'bold 40px Segoe UI, Arial, sans-serif';
+    g.textBaseline = 'middle';
+    g.fillText(label, 98, 50);
+    return canvas.toDataURL('image/png');
+  }, text);
+  return Buffer.from(dataUrl.replace(/^data:image\/png;base64,/, ''), 'base64');
+}
+
+test('each company sees its own logo, uploaded by IC Technology', async ({ page, browser }) => {
+  const company = await testCompany([{ name: 'Microsoft 365', total: 5, used: 1 }]);
+  await signIn(page, `brand-${tag()}@ictechnology.com.au`);
+  await page.getByRole('link', { name: company.name }).click();
+  await expect(page.getByText('No logo yet')).toBeVisible();
+  await page.getByLabel('Choose a logo file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: await demoLogo(page, 'Test Co') });
+  const preview = page.getByRole('img', { name: `${company.name} logo` });
+  await expect(preview).toBeVisible();
+  expect(await preview.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(360);
+  // A file that is not an image is refused before it is sent.
+  await page.getByLabel('Choose a logo file').setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
+  await expect(page.getByText('Choose a PNG, JPEG or WebP image.')).toBeVisible();
+
+  // The client signs in from a separate browser profile.
+  const profile = await browser.newContext({ baseURL: 'https://localhost:8443', ignoreHTTPSErrors: true, reducedMotion: 'reduce' });
+  const client = await profile.newPage();
+  await signIn(client, `pat-${tag()}@${company.domain}`);
+  const logo = client.getByRole('img', { name: `${company.name} home` });
+  await expect(logo).toBeVisible();
+  expect(await logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  await noViolations(client);
+  await profile.close();
 });

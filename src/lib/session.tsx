@@ -6,7 +6,7 @@ import { api, setCsrf, setSignedOutHook } from './api.ts';
 export interface Me {
   email: string;
   staff: boolean;
-  company: { id: string; name: string } | null;
+  company: { id: string; name: string; logoVersion: string | null } | null;
 }
 
 export interface SessionAnswer {

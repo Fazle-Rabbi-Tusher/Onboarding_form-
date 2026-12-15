@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../../lib/api.ts';
-import { describeError, describeField } from '../../lib/format.ts';
+import { describeError, describeField, logoUrl } from '../../lib/format.ts';
 import { useApi } from '../../lib/query.ts';
 import { Banner, Button, DataTable, Dialog, PageHeader, QueryState, TextField, useAction } from '../../ui/index.tsx';
 
@@ -13,6 +13,7 @@ interface CompanyRow {
   domains: string[];
   licenceCount: number;
   requestCount: number;
+  logoVersion: string | null;
 }
 
 export function domainList(text: string): string[] {
@@ -70,7 +71,12 @@ export function Companies() {
           <DataTable
             caption="Client companies" rows={data.companies} rowKey={(row) => row.id} empty="No companies yet. Add the first one."
             columns={[
-              { key: 'name', header: 'Company', render: (row) => <Link to={`/admin/companies/${row.id}`}>{row.name}</Link> },
+              { key: 'name', header: 'Company', render: (row) => (
+                <>
+                  {row.logoVersion ? <img className="logothumb" src={logoUrl(row.id, row.logoVersion)} alt="" /> : null}
+                  <Link to={`/admin/companies/${row.id}`}>{row.name}</Link>
+                </>
+              ) },
               { key: 'domains', header: 'Email domains', render: (row) => (row.domains.length > 0 ? row.domains.join(', ') : <span className="muted">None: nobody can sign in</span>) },
               { key: 'licences', header: 'Licences', numeric: true, render: (row) => row.licenceCount },
               { key: 'requests', header: 'Requests', numeric: true, render: (row) => row.requestCount },

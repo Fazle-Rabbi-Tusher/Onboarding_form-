@@ -2,6 +2,7 @@
 // convenience only; the server checks every call.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
+import { logoUrl } from '../lib/format.ts';
 import { useSession } from '../lib/session.tsx';
 import { Button } from '../ui/index.tsx';
 import { ShellSlotsContext, type ShellSlots } from './slots.tsx';
@@ -36,13 +37,21 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="app">
         <header className="rail" data-open={navOpen ? 'true' : 'false'}>
           <div className="rail-top">
-            <Link className="brand" to="/">
-              <span className="brand-mark" aria-hidden="true">IC</span>
-              <span className="brand-text">
-                <span className="brand-name"><span className="brand-ic">IC</span>Technology</span>
-                <span className="brand-sub">Managed IT &amp; Microsoft 365</span>
-              </span>
-            </Link>
+            {me?.company?.logoVersion ? (
+              // A client sees their own company's logo; IC Technology stays as the small print.
+              <Link className="brand brand-client" to="/">
+                <span className="brand-logo"><img src={logoUrl(me.company.id, me.company.logoVersion)} alt={`${me.company.name} home`} /></span>
+                <span className="brand-sub">Client portal by IC Technology</span>
+              </Link>
+            ) : (
+              <Link className="brand" to="/">
+                <span className="brand-mark" aria-hidden="true">IC</span>
+                <span className="brand-text">
+                  <span className="brand-name"><span className="brand-ic">IC</span>Technology</span>
+                  <span className="brand-sub">Managed IT &amp; Microsoft 365</span>
+                </span>
+              </Link>
+            )}
             <Button className="navtoggle btn-rail" small aria-expanded={navOpen} aria-controls="rail-panel" onClick={() => setNavOpen((open) => !open)}>Menu</Button>
           </div>
           <div className="rail-panel" id="rail-panel">

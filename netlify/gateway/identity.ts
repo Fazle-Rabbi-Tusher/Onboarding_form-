@@ -13,7 +13,8 @@ export const SESSION_IDLE_MS = 2 * 60 * 60_000;
 export interface Me {
   email: string;
   staff: boolean;
-  company: { id: string; name: string } | null;
+  /** `logoVersion` changes whenever the logo does; null when the company has none. */
+  company: { id: string; name: string; logoVersion: string | null } | null;
 }
 
 export interface Session {
@@ -29,12 +30,13 @@ export function domainOf(email: string): string {
 export async function resolve(config: GatewayConfig, db: Db, email: string): Promise<Me | null> {
   const domain = domainOf(email);
   if (config.staffDomains.includes(domain)) return { email, staff: true, company: null };
-  const rows = await db.query<{ id: string; name: string }>(
-    `select c.id, c.name from portal.company_domains d join portal.companies c on c.id = d.company_id where d.domain = $1`,
+  const rows = await db.query<{ id: string; name: string; logo_version: string | null }>(
+    `select c.id, c.name, (extract(epoch from c.logo_updated_at) * 1000)::bigint::text as logo_version
+       from portal.company_domains d join portal.companies c on c.id = d.company_id where d.domain = $1`,
     [domain],
   );
   const company = rows[0];
-  return company ? { email, staff: false, company: { id: company.id, name: company.name } } : null;
+  return company ? { email, staff: false, company: { id: company.id, name: company.name, logoVersion: company.logo_version } } : null;
 }
 
 /** The live session named by the request's cookie, or null. Touches its idle timer. */

@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { CHANGE, FORMS, KINDS, OFFBOARD, ONBOARD, PURCHASE, isKind, referenceOf, subjectOf } from '../../shared/catalog.ts';
-import { answerText, licenceChanges, validate, walk, type FormField } from '../../shared/forms.ts';
+import { NOT_APPLICABLE, answerText, licenceChanges, validate, walk, type FormField } from '../../shared/forms.ts';
 
 const A = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const B = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const name = (id: string): string => (id === A ? 'Microsoft 365' : id === B ? 'Adobe Acrobat' : 'Unknown licence');
 
-const starter = { firstName: 'Jordan', lastName: 'Lee', jobTitle: 'Architect', startDate: '2027-01-11' };
+const starter = {
+  firstName: 'Jordan', lastName: 'Lee', jobTitle: 'Architect', startDate: '2027-01-11',
+  distributionLists: ['All Staff'], sharedMailboxes: NOT_APPLICABLE, sharepoint: NOT_APPLICABLE,
+};
 
 describe('catalog', () => {
   it('has the four request types, each with sections and unique field ids', () => {
@@ -33,7 +36,7 @@ describe('validate', () => {
 
   it('reports every missing required answer', () => {
     const fields = validate(ONBOARD, {}).issues.map((issue) => issue.field).sort();
-    expect(fields).toEqual(['firstName', 'jobTitle', 'lastName', 'startDate']);
+    expect(fields).toEqual(['distributionLists', 'firstName', 'jobTitle', 'lastName', 'sharedMailboxes', 'sharepoint', 'startDate']);
     expect(validate(ONBOARD, {}).issues.every((issue) => issue.code === 'required')).toBe(true);
   });
 
@@ -78,6 +81,37 @@ describe('validate', () => {
     expect(validate(CHANGE, {
       ...base, accessLines: [{ action: 'add', resourceType: 'teams', label: 'Design' }, { action: 'remove', resourceType: 'teams', label: 'design' }],
     }).issues).toEqual([{ field: 'accessLines', code: 'duplicate' }]);
+  });
+});
+
+describe('list fields', () => {
+  it('accepts several entries, tidying spaces and dropping blanks and repeats', () => {
+    const { clean, issues } = validate(ONBOARD, { ...starter, distributionLists: ['  All  Staff ', '', 'all staff', 'Operations Team'] });
+    expect(issues).toEqual([]);
+    expect(clean.distributionLists).toEqual(['All Staff', 'Operations Team']);
+  });
+
+  it('treats Not applicable as an answer only where the form offers it', () => {
+    expect(validate(ONBOARD, { ...starter, distributionLists: NOT_APPLICABLE }).issues).toEqual([]);
+    expect(validate(ONBOARD, { ...starter, otherSoftware: NOT_APPLICABLE }).issues).toEqual([{ field: 'otherSoftware', code: 'type' }]);
+  });
+
+  it('needs at least one entry or Not applicable when required', () => {
+    expect(validate(ONBOARD, { ...starter, sharepoint: [] }).issues).toEqual([{ field: 'sharepoint', code: 'required' }]);
+    expect(validate(ONBOARD, { ...starter, sharepoint: ['   '] }).issues).toEqual([{ field: 'sharepoint', code: 'required' }]);
+  });
+
+  it('limits the number and length of entries', () => {
+    const many = Array.from({ length: 51 }, (_, i) => `Group ${i}`);
+    expect(validate(ONBOARD, { ...starter, distributionLists: many }).issues).toEqual([{ field: 'distributionLists', code: 'too_many' }]);
+    expect(validate(ONBOARD, { ...starter, distributionLists: ['x'.repeat(161)] }).issues).toEqual([{ field: 'distributionLists', code: 'too_long' }]);
+    expect(validate(ONBOARD, { ...starter, distributionLists: [42] }).issues).toEqual([{ field: 'distributionLists', code: 'type' }]);
+  });
+
+  it('reads back one entry per line, or Not applicable', () => {
+    const field = (id: string): FormField => FORMS.onboard.sections.flatMap((s) => s.fields).find((f) => f.id === id) as FormField;
+    expect(answerText(field('distributionLists'), ['All Staff', 'Operations Team'], name)).toBe('All Staff\nOperations Team');
+    expect(answerText(field('sharepoint'), NOT_APPLICABLE, name)).toBe('Not applicable');
   });
 });
 

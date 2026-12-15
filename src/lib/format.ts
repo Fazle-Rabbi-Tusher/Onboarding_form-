@@ -3,6 +3,11 @@ import { ApiError } from './api.ts';
 
 const ZONE = 'Australia/Sydney';
 
+/** Where a company's logo is served; the version makes a new logo show at once. */
+export function logoUrl(companyId: string, version: string): string {
+  return `/api/companies/${companyId}/logo?v=${encodeURIComponent(version)}`;
+}
+
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—';
   const date = new Date(value);
@@ -58,6 +63,9 @@ const FIELD_TEXT: Record<string, string> = {
   number: 'Enter a whole number.', range: 'This is outside the allowed range.', quantity: 'Check the quantity.',
   type: 'This answer is not in the expected form.', unknown_field: 'The form has changed. Reload and try again.',
   invalid: 'This is not valid.', label: 'Describe the resource.',
+  too_many: 'That is too many entries. Put the rest in the notes.',
+  image_type: 'Choose a PNG, JPEG or WebP image.',
+  image_size: 'The logo must be 150 KB or smaller.',
   no_seats: 'There are no free seats for a licence you chose. Untick it and raise a licence purchase request.',
   staff_domain: 'That is an IC Technology staff domain and cannot belong to a company.',
   domain_not_allowed: 'This email domain is not set up for the portal.',

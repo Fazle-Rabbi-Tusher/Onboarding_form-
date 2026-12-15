@@ -6,7 +6,13 @@
 
 export type FieldType =
   | 'text' | 'textarea' | 'email' | 'phone' | 'date' | 'select' | 'multiselect' | 'checkbox'
-  | 'number' | 'licences' | 'access' | 'info';
+  | 'number' | 'licences' | 'access' | 'list' | 'info';
+
+/** The answer to a `list` field when the person marks it as not applicable. */
+export const NOT_APPLICABLE = 'not_applicable';
+/** Most entries one `list` answer can hold, and the longest entry. */
+export const LIST_MAX_ITEMS = 50;
+export const LIST_MAX_ITEM_LENGTH = 160;
 
 export type Condition =
   | { field: string; equals: string | boolean | number }
@@ -41,6 +47,10 @@ export interface FormField {
   effect?: LicenceEffect;
   /** For `licences` fields: allow more than one of a product (purchase requests). */
   maxQuantity?: number;
+  /** For `list` fields: offer a "Not applicable" answer, which also satisfies `required`. */
+  notApplicable?: boolean;
+  /** For `list` fields: hint shown inside the empty entry box. */
+  placeholder?: string;
 }
 
 export interface FormSection {
@@ -112,6 +122,22 @@ export interface FieldState {
 }
 
 function normalise(field: FormField, value: unknown): unknown {
+  if (field.type === 'list' && Array.isArray(value)) {
+    // Entries are trimmed, blanks dropped and repeats (ignoring case) kept once.
+    const seen = new Set<string>();
+    const out: unknown[] = [];
+    for (const item of value) {
+      if (typeof item !== 'string') {
+        out.push(item);
+        continue;
+      }
+      const text = item.replace(/\s+/g, ' ').trim();
+      if (!text || seen.has(text.toLowerCase())) continue;
+      seen.add(text.toLowerCase());
+      out.push(text);
+    }
+    return out;
+  }
   if (typeof value === 'string') {
     const text = field.type === 'textarea' ? value.replace(/\r\n/g, '\n').trim() : value.trim();
     return field.type === 'email' ? text.toLowerCase() : text;
@@ -187,6 +213,16 @@ function checkValue(field: FormField, value: unknown): string | null {
       }
       return null;
     }
+    case 'list': {
+      if (value === NOT_APPLICABLE) return field.notApplicable ? null : 'type';
+      if (!Array.isArray(value)) return 'type';
+      if (value.length > LIST_MAX_ITEMS) return 'too_many';
+      for (const item of value) {
+        if (typeof item !== 'string') return 'type';
+        if (item.length > LIST_MAX_ITEM_LENGTH) return 'too_long';
+      }
+      return null;
+    }
     case 'access': {
       if (!Array.isArray(value) || value.length > 40) return 'type';
       const seen = new Set<string>();
@@ -259,6 +295,10 @@ export function answerText(field: FormField, value: unknown, licenceName: (id: s
   }
   if (field.type === 'licences' && Array.isArray(value)) {
     return (value as LicenceLine[]).map((line) => `${licenceName(line.licenceId)}${line.quantity > 1 ? ` × ${line.quantity}` : ''}`).join(', ') || '—';
+  }
+  if (field.type === 'list') {
+    if (value === NOT_APPLICABLE) return 'Not applicable';
+    if (Array.isArray(value)) return value.map(String).join('\n') || '—';
   }
   if (field.type === 'access' && Array.isArray(value)) {
     return (value as AccessLine[])

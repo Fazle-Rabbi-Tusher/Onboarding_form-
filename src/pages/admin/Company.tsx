@@ -4,13 +4,13 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Licence } from '../../forms/FormRenderer.tsx';
 import { ApiError, api } from '../../lib/api.ts';
-import { describeError, describeField, formatDateTime } from '../../lib/format.ts';
+import { describeError, describeField, formatDateTime, logoUrl } from '../../lib/format.ts';
 import { useApi } from '../../lib/query.ts';
 import { Badge, Banner, Button, Card, ConfirmDialog, DataTable, Dialog, PageHeader, QueryState, TextField, useAction } from '../../ui/index.tsx';
 import { RequestTable, type RequestItem } from '../shared.tsx';
 
 interface Detail {
-  company: { id: string; name: string };
+  company: { id: string; name: string; logoVersion: string | null };
   domains: string[];
   licences: Licence[];
   events: Array<{ licenceName: string; actor: string; totalBefore: number | null; totalAfter: number | null; usedBefore: number | null; usedAfter: number | null; note: string | null; at: string }>;
@@ -53,6 +53,63 @@ function LicenceDialog({ companyId, licence, open, onClose }: { companyId: strin
         </div>
       </form>
     </Dialog>
+  );
+}
+
+const LOGO_MAX_BYTES = 150 * 1024;
+const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+
+function readAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
+    reader.onerror = () => reject(reader.error ?? new Error('read failed'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** The logo this company's people see in the portal's side panel. */
+function LogoCard({ company }: { company: Detail['company'] }) {
+  const queryClient = useQueryClient();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [inputKey, setInputKey] = useState(0);
+  const upload = useAction(async (file: File) => {
+    await api.post(`/admin/companies/${company.id}/logo`, { contentType: file.type, data: await readAsBase64(file) });
+    await queryClient.invalidateQueries({ queryKey: ['api'] });
+  });
+  const remove = useAction(async () => {
+    await api.post(`/admin/companies/${company.id}/logo/remove`, {});
+    await queryClient.invalidateQueries({ queryKey: ['api'] });
+  });
+  const failed = upload.error ?? remove.error;
+  const failedText = failed instanceof ApiError && failed.fields[0] ? describeField(failed.fields[0].code) : failed ? describeError(failed) : null;
+  return (
+    <Card title="Logo">
+      <p className="muted">Shown to {company.name}’s people at the top of the portal’s side panel. PNG, JPEG or WebP, up to 150 KB. A wide logo on a transparent or white background looks best.</p>
+      <div className="row">
+        <span className="logopreview">
+          {company.logoVersion ? <img src={logoUrl(company.id, company.logoVersion)} alt={`${company.name} logo`} /> : 'No logo yet: the IC Technology logo is shown'}
+        </span>
+      </div>
+      <div className="row">
+        <label className="sr-only" htmlFor="logo-file">Choose a logo file</label>
+        <input
+          key={inputKey} id="logo-file" className="fileinput" type="file" accept={LOGO_TYPES.join(',')} disabled={upload.busy}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            setInputKey((n) => n + 1);
+            if (!file) return;
+            if (!LOGO_TYPES.includes(file.type)) return setProblem(describeField('image_type'));
+            if (file.size > LOGO_MAX_BYTES) return setProblem(describeField('image_size'));
+            setProblem(null);
+            void upload.run(file);
+          }}
+        />
+        {company.logoVersion ? <Button small variant="quiet" busy={remove.busy} onClick={() => void remove.run()}>Remove logo</Button> : null}
+      </div>
+      {upload.busy ? <p className="muted" role="status">Uploading…</p> : null}
+      {problem ?? failedText ? <Banner tone="danger"><p>{problem ?? failedText}</p></Banner> : null}
+    </Card>
   );
 }
 
@@ -119,6 +176,8 @@ function Body({ detail }: { detail: Detail }) {
           ]}
         />
       </Card>
+
+      <LogoCard company={detail.company} />
 
       <Card title="Email domains">
         <p className="muted">Anyone with an email address on these domains can sign in and raise requests for {detail.company.name}. Removing a domain signs those people out straight away.</p>

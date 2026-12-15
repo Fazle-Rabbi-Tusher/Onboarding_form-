@@ -7,6 +7,7 @@ import { Client, MAIL, closeDb, seats, sql, tag, testCompany, type TestCompany }
 const HELPDESK = 'helpdesk@ictechnology.com.au';
 const starter = (licenceId?: string) => ({
   firstName: 'Jordan', lastName: `Lee ${tag()}`, jobTitle: 'Architect', startDate: '2027-01-11',
+  distributionLists: ['All Staff', 'Design'], sharedMailboxes: 'not_applicable', sharepoint: ['Projects'],
   ...(licenceId ? { licences: [{ licenceId, quantity: 1 }] } : {}),
 });
 
@@ -26,7 +27,7 @@ describe('sign-in', () => {
   it('lets anyone on a company domain sign in with an emailed code', async () => {
     const client = new Client();
     const reply = await client.signIn(`pat@${acme.domain}`);
-    expect(reply.body.me).toEqual({ email: `pat@${acme.domain}`, staff: false, company: { id: acme.id, name: acme.name } });
+    expect(reply.body.me).toEqual({ email: `pat@${acme.domain}`, staff: false, company: { id: acme.id, name: acme.name, logoVersion: null } });
     const session = await client.get('/session');
     expect(session.body.signedIn).toBe(true);
     expect(session.body.csrf).toBe(client.csrf);
@@ -117,6 +118,8 @@ describe('requests', () => {
     expect(mail.replyTo).toEqual([requester]);
     expect(mail.text).toContain('Seat taken: Microsoft 365');
     expect(mail.text).toContain('Start date: 11/01/2027');
+    expect(mail.text).toContain('Email / distribution groups: \n  All Staff\n  Design');
+    expect(mail.text).toContain('Shared mailbox access: Not applicable');
 
     const detail = await client.get(`/requests/${reply.body.id}`);
     expect(detail.body.request.emailStatus).toBe('sent');
@@ -176,8 +179,61 @@ describe('requests', () => {
     const client = await Client.signedIn(`bad-${tag()}@${acme.domain}`);
     const reply = await client.post('/requests', { kind: 'onboard', answers: { firstName: 'Only' } });
     expect(reply.status).toBe(422);
-    expect(reply.body.error.fields.map((item: { field: string }) => item.field).sort()).toEqual(['jobTitle', 'lastName', 'startDate']);
+    expect(reply.body.error.fields.map((item: { field: string }) => item.field).sort())
+      .toEqual(['distributionLists', 'jobTitle', 'lastName', 'sharedMailboxes', 'sharepoint', 'startDate']);
     expect((await client.post('/requests', { kind: 'approve', answers: {} })).status).toBe(422);
+  });
+});
+
+describe('company logos', () => {
+  // A valid 1×1 PNG.
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+  it('staff upload a logo; that company sees it and no other company can fetch it', async () => {
+    const staff = await Client.signedIn(`logo-${tag()}@ictechnology.com.au`);
+    const uploaded = await staff.post(`/admin/companies/${acme.id}/logo`, { contentType: 'image/png', data: PNG });
+    expect(uploaded.status).toBe(200);
+    expect(uploaded.body.logoVersion).toMatch(/^\d+$/);
+
+    const member = await Client.signedIn(`brand-${tag()}@${acme.domain}`);
+    const me = (await member.get('/session')).body.me;
+    expect(me.company.logoVersion).toBe(uploaded.body.logoVersion);
+    const response = await member.raw('GET', `/companies/${acme.id}/logo?v=${me.company.logoVersion}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('image/png');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(response.headers.get('cache-control')).toContain('private');
+    expect(Buffer.from(await response.arrayBuffer()).toString('base64')).toBe(PNG);
+
+    const outsider = await Client.signedIn(`peek-logo-${tag()}@${other.domain}`);
+    expect((await outsider.raw('GET', `/companies/${acme.id}/logo`)).status).toBe(403);
+    expect((await new Client().raw('GET', `/companies/${acme.id}/logo`)).status).toBe(401);
+  });
+
+  it('only staff can change a logo', async () => {
+    const member = await Client.signedIn(`nologo-${tag()}@${acme.domain}`);
+    expect((await member.post(`/admin/companies/${acme.id}/logo`, { contentType: 'image/png', data: PNG })).status).toBe(403);
+    expect((await member.post(`/admin/companies/${acme.id}/logo/remove`)).status).toBe(403);
+  });
+
+  it('refuses files that are not really images, SVGs and oversized files', async () => {
+    const staff = await Client.signedIn(`badlogo-${tag()}@ictechnology.com.au`);
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64');
+    const fake = await staff.post(`/admin/companies/${other.id}/logo`, { contentType: 'image/png', data: svg });
+    expect(fake.status).toBe(422);
+    expect(fake.body.error.fields).toEqual([{ field: 'logo', code: 'image_type' }]);
+    expect((await staff.post(`/admin/companies/${other.id}/logo`, { contentType: 'image/svg+xml', data: svg })).status).toBe(422);
+    const big = Buffer.alloc(150 * 1024 + 1, 0); big.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect((await staff.post(`/admin/companies/${other.id}/logo`, { contentType: 'image/png', data: big.toString('base64') })).status).toBe(422);
+    expect((await staff.raw('GET', `/companies/${other.id}/logo`)).status).toBe(404);
+  });
+
+  it('removes a logo', async () => {
+    const staff = await Client.signedIn(`rmlogo-${tag()}@ictechnology.com.au`);
+    expect((await staff.post(`/admin/companies/${acme.id}/logo/remove`)).status).toBe(200);
+    expect((await staff.raw('GET', `/companies/${acme.id}/logo`)).status).toBe(404);
+    const member = await Client.signedIn(`after-${tag()}@${acme.domain}`);
+    expect((await member.get('/session')).body.me.company.logoVersion).toBeNull();
   });
 });
 

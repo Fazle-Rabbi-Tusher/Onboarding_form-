@@ -33,7 +33,7 @@ async function full(mailUrl: string, summary: Summary): Promise<LocalMail | null
     id: summary.ID,
     to: (summary.To ?? []).map((item) => item.Address).join(', '),
     subject: summary.Subject,
-    text: body.Text ?? '',
+    text: (body.Text ?? '').replace(/\r\n/g, '\n'),
     html: body.HTML ?? '',
     cc: (body.Cc ?? []).map((item) => item.Address),
     replyTo: (body.ReplyTo ?? []).map((item) => item.Address),

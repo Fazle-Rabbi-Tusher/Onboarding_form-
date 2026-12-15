@@ -1,8 +1,9 @@
 // Draws a form from its data description. Field labels, help and options come from the form;
 // nothing in a form can run code or inject markup.
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
-  answerText, walk, type AccessLine, type Answers, type FormField, type FormSchema, type LicenceLine,
+  LIST_MAX_ITEMS, LIST_MAX_ITEM_LENGTH, NOT_APPLICABLE, answerText, walk,
+  type AccessLine, type Answers, type FormField, type FormSchema, type LicenceLine,
 } from '@shared/forms.ts';
 import { describeField } from '../lib/format.ts';
 import { Button, CheckField, SelectField, TextAreaField, TextField } from '../ui/index.tsx';
@@ -26,6 +27,12 @@ interface Props {
   /** Shown between the section's heading and its questions. */
   lead?: ReactNode;
   onChange(fieldId: string, value: unknown): void;
+}
+
+/** The message for a field's problem, worded for that kind of field. */
+export function fieldMessage(field: FormField | undefined, code: string): string {
+  if (code === 'required' && field?.type === 'list' && field.notApplicable) return 'Add at least one, or choose Not applicable.';
+  return describeField(code);
 }
 
 /** Short answers sit two to a row; everything else takes the row. */
@@ -78,6 +85,98 @@ function LicencesField({ field, value, error, licences, disabled, onChange }: {
   );
 }
 
+/**
+ * Several short entries: type one and press Enter (or Add); each becomes a removable chip.
+ * Where the form allows it, "Not applicable" answers the question instead.
+ */
+function ListField({ field, required, value, error, disabled, onChange }: {
+  field: FormField; required: boolean; value: unknown; error?: string; disabled?: boolean; onChange(value: unknown): void;
+}) {
+  const id = useId();
+  const [draft, setDraft] = useState('');
+  const [said, setSaid] = useState('');
+  const notApplicable = value === NOT_APPLICABLE;
+  const items = Array.isArray(value) ? (value as string[]) : [];
+  const full = items.length >= LIST_MAX_ITEMS;
+  const describedBy = [field.help ? `${id}-help` : null, error ? `${id}-error` : null].filter(Boolean).join(' ') || undefined;
+
+  const add = (): void => {
+    const text = draft.replace(/\s+/g, ' ').trim();
+    if (!text || full) return;
+    setDraft('');
+    if (items.some((item) => item.toLowerCase() === text.toLowerCase())) {
+      setSaid(`${text} is already listed.`);
+      return;
+    }
+    onChange([...items, text]);
+    setSaid(`Added ${text}.`);
+  };
+  const remove = (item: string): void => {
+    const rest = items.filter((entry) => entry !== item);
+    onChange(rest.length > 0 ? rest : undefined);
+    setSaid(`Removed ${item}.`);
+    document.getElementById(`${id}-input`)?.focus();
+  };
+  const onKey = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key !== 'Enter') return;
+    // Enter adds the entry; it must not submit the step.
+    event.preventDefault();
+    add();
+  };
+
+  return (
+    <div className="field listfield">
+      <label htmlFor={`${id}-input`} id={`${id}-label`}>
+        {field.label}
+        {required ? <span className="req" aria-hidden="true" /> : <span className="opt" aria-hidden="true">Optional</span>}
+      </label>
+      <div className={`listbox${error ? ' invalid' : ''}${notApplicable ? ' na' : ''}`}>
+        {items.length > 0 ? (
+          <ul className="chips" aria-label={`${field.label}: added`}>
+            {items.map((item) => (
+              <li key={item} className="chip">
+                <span>{item}</span>
+                <button type="button" className="chip-x" disabled={disabled} onClick={() => remove(item)} aria-label={`Remove ${item}`}>×</button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <div className="listentry">
+          <input
+            id={`${id}-input`} className="listinput" value={notApplicable ? '' : draft} maxLength={LIST_MAX_ITEM_LENGTH}
+            placeholder={notApplicable ? 'Marked as not applicable' : full ? 'This list is full' : field.placeholder}
+            disabled={disabled || notApplicable || full} required={required && items.length === 0 && !notApplicable}
+            aria-invalid={error ? true : undefined} aria-describedby={describedBy}
+            onChange={(event) => setDraft(event.target.value)} onKeyDown={onKey}
+            // A typed entry that was never added would otherwise be lost on Continue.
+            onBlur={add}
+          />
+          <button type="button" className="listadd" disabled={disabled || notApplicable || full || !draft.trim()} onClick={add}>
+            <span aria-hidden="true">+ </span>Add<span className="sr-only"> to {field.label}</span>
+          </button>
+        </div>
+      </div>
+      <div className="listfoot">
+        {field.help ? <p className="help" id={`${id}-help`}>{field.help}</p> : <span />}
+        {field.notApplicable ? (
+          <button
+            type="button" className="natoggle" aria-pressed={notApplicable} disabled={disabled}
+            onClick={() => {
+              setDraft('');
+              onChange(notApplicable ? undefined : NOT_APPLICABLE);
+              setSaid(notApplicable ? `${field.label} needs answers again.` : `${field.label} marked as not applicable.`);
+            }}
+          >
+            <span aria-hidden="true">{notApplicable ? '✓ ' : ''}</span>Not applicable<span className="sr-only"> for {field.label}</span>
+          </button>
+        ) : null}
+      </div>
+      {error ? <p className="err" id={`${id}-error`}><span aria-hidden="true">⚠ </span>{error}</p> : null}
+      <p className="sr-only" role="status">{said}</p>
+    </div>
+  );
+}
+
 function AccessField({ field, value, error, disabled, onChange }: {
   field: FormField; value: AccessLine[]; error?: string; disabled?: boolean; onChange(value: AccessLine[]): void;
 }) {
@@ -114,7 +213,7 @@ function FieldControl({ field, required, answers, error, licences, disabled, onC
 }) {
   const raw = answers[field.id];
   const text = typeof raw === 'string' ? raw : '';
-  const message = error ? describeField(error) : undefined;
+  const message = error ? fieldMessage(field, error) : undefined;
   const set = (value: unknown): void => onChange(field.id, value);
   const withRequired = { ...field, required };
   switch (field.type) {
@@ -157,6 +256,13 @@ function FieldControl({ field, required, answers, error, licences, disabled, onC
     }
     case 'licences':
       return <LicencesField field={withRequired} value={Array.isArray(raw) ? (raw as LicenceLine[]) : []} error={message} licences={licences} disabled={disabled} onChange={set} />;
+    case 'list':
+      return (
+        <ListField
+          field={field} required={required} value={raw} disabled={disabled} onChange={set}
+          error={message}
+        />
+      );
     case 'access':
       return <AccessField field={withRequired} value={Array.isArray(raw) ? (raw as AccessLine[]) : []} error={message} disabled={disabled} onChange={set} />;
     default:

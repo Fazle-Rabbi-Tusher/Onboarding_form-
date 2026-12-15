@@ -55,12 +55,20 @@ export const ONBOARD: FormSchema = {
       ],
     },
     {
-      id: 'collaboration', title: 'Email and collaboration', help: 'Groups and shared spaces the new starter should be added to.',
+      id: 'collaboration', title: 'Access', help: 'Email groups, shared mailboxes and SharePoint or Teams sites this person needs. Add as many as you need, or mark one as not applicable.',
       fields: [
-        { id: 'distributionLists', type: 'textarea', label: 'Distribution lists', help: 'One per line.', maxLength: 1000 },
-        { id: 'teams', type: 'textarea', label: 'Microsoft Teams', help: 'One per line.', maxLength: 1000 },
-        { id: 'sharepoint', type: 'textarea', label: 'SharePoint sites and folders', maxLength: 1000 },
-        { id: 'sharedMailboxes', type: 'textarea', label: 'Shared mailboxes', maxLength: 1000 },
+        {
+          id: 'distributionLists', type: 'list', label: 'Email / distribution groups', required: true, notApplicable: true,
+          placeholder: 'Type a group and press Enter', help: 'For example All Staff, Operations Team.',
+        },
+        {
+          id: 'sharedMailboxes', type: 'list', label: 'Shared mailbox access', required: true, notApplicable: true,
+          placeholder: 'Type a mailbox email and press Enter', help: 'For example accounts@company.com.au.',
+        },
+        {
+          id: 'sharepoint', type: 'list', label: 'SharePoint / Teams permissions', required: true, notApplicable: true,
+          placeholder: 'Type a site or team and press Enter', help: 'For example Project Site, Intranet.',
+        },
       ],
     },
     {
@@ -68,7 +76,7 @@ export const ONBOARD: FormSchema = {
       fields: [
         { id: 'licences', type: 'licences', label: 'Licences', effect: 'take' },
         { id: 'vpn', type: 'checkbox', label: 'VPN access required' },
-        { id: 'otherSoftware', type: 'textarea', label: 'Other software or access', maxLength: 1000 },
+        { id: 'otherSoftware', type: 'list', label: 'Other software or access', placeholder: 'For example AutoCAD, Xero, a vendor portal' },
       ],
     },
     {
@@ -124,7 +132,7 @@ export const OFFBOARD: FormSchema = {
       fields: [
         { id: 'revokeAll', type: 'checkbox', label: 'Remove all access' },
         { id: 'licences', type: 'licences', label: 'Licences to return', effect: 'release' },
-        { id: 'otherAccess', type: 'textarea', label: 'Other access to remove', help: 'Anything not covered above, such as a vendor portal or building system.', maxLength: 1000 },
+        { id: 'otherAccess', type: 'list', label: 'Other access to remove', help: 'Anything not covered above, such as a vendor portal or building system.', placeholder: 'Type a system and press Enter' },
       ],
     },
     {

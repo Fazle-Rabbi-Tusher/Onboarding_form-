@@ -7,9 +7,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { FORMS, isKind } from '@shared/catalog.ts';
 import { answerPresent, fieldLabel, validate, walk, type Answers, type FormSchema } from '@shared/forms.ts';
 import { useShellSlots } from '../app/slots.tsx';
-import { AnswerSummary, FormSection, type Licence } from '../forms/FormRenderer.tsx';
+import { AnswerSummary, FormSection, fieldMessage, type Licence } from '../forms/FormRenderer.tsx';
 import { ApiError, api } from '../lib/api.ts';
-import { describeError, describeField } from '../lib/format.ts';
+import { describeError } from '../lib/format.ts';
 import { useApi } from '../lib/query.ts';
 import { useSession } from '../lib/session.tsx';
 import { Banner, Button, Card, PageHeader, QueryState, useAction } from '../ui/index.tsx';
@@ -296,7 +296,7 @@ function Editor({ schema, licences }: { schema: FormSchema; licences: Licence[] 
                       if (target < 0) return;
                       event.preventDefault();
                       goTo(target, { target: 'field', fieldId });
-                    }}>{fieldLabel(schema, fieldId)}</a>: {describeField(code)}</li>
+                    }}>{fieldLabel(schema, fieldId)}</a>: {fieldMessage(schema.sections.flatMap((item) => item.fields).find((item) => item.id === fieldId), code)}</li>
                   ))}
                 </ul>
               </Banner>

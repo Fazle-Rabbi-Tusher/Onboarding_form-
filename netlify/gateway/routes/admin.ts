@@ -28,8 +28,8 @@ export const adminRoutes = [
   defineRoute('GET', '/admin/companies', {
     access: 'staff',
     async handler(c: RouteContext) {
-      const rows = await c.db.query<{ id: string; name: string; domains: string[] | null; licences: string; requests: string; created_at: Date }>(
-        `select c.id, c.name, c.created_at,
+      const rows = await c.db.query<{ id: string; name: string; domains: string[] | null; licences: string; requests: string; created_at: Date; logo_version: string | null }>(
+        `select c.id, c.name, c.created_at, (extract(epoch from c.logo_updated_at) * 1000)::bigint::text as logo_version,
                 (select array_agg(d.domain order by d.domain) from portal.company_domains d where d.company_id = c.id) as domains,
                 (select count(*) from portal.licences l where l.company_id = c.id) as licences,
                 (select count(*) from portal.requests r where r.company_id = c.id) as requests
@@ -37,7 +37,7 @@ export const adminRoutes = [
       );
       return {
         companies: rows.map((row) => ({
-          id: row.id, name: row.name, domains: row.domains ?? [], licenceCount: Number(row.licences), requestCount: Number(row.requests), createdAt: row.created_at,
+          id: row.id, name: row.name, domains: row.domains ?? [], licenceCount: Number(row.licences), requestCount: Number(row.requests), createdAt: row.created_at, logoVersion: row.logo_version,
         })),
       };
     },
@@ -63,7 +63,9 @@ export const adminRoutes = [
     access: 'staff',
     async handler(c: RouteContext) {
       const id = c.params.id ?? '';
-      const [company] = await c.db.query<{ id: string; name: string }>('select id, name from portal.companies where id = $1', [id]);
+      const [company] = await c.db.query<{ id: string; name: string; logoVersion: string | null }>(
+        `select id, name, (extract(epoch from logo_updated_at) * 1000)::bigint::text as "logoVersion" from portal.companies where id = $1`, [id],
+      );
       if (!company) throw notFound();
       const domains = await c.db.query<{ domain: string }>('select domain from portal.company_domains where company_id = $1 order by domain', [id]);
       const events = await c.db.query<{ licence_name: string; actor: string; total_before: number | null; total_after: number | null; used_before: number | null; used_after: number | null; note: string | null; at: Date }>(

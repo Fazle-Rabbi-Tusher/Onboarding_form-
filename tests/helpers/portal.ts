@@ -83,6 +83,13 @@ export class Client {
     return { status: response.status, body: (await response.json()) as T };
   }
 
+  /** The raw response, for routes that do not answer with JSON. */
+  async raw(method: 'GET' | 'POST', path: string): Promise<Response> {
+    const headers = new Headers({ 'Sec-Fetch-Site': 'same-origin' });
+    if (this.cookie) headers.set('Cookie', `__Host-portal=${this.cookie}`);
+    return handle(new Request(`${LOCAL_ORIGIN}/api${path}`, { method, headers }), { clientIp: this.ip }, this.env);
+  }
+
   get = <T = any>(path: string): Promise<Reply<T>> => this.call<T>('GET', path);
   post = <T = any>(path: string, body?: unknown): Promise<Reply<T>> => this.call<T>('POST', path, body);
 
