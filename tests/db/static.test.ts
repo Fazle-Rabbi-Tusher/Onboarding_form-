@@ -1,9 +1,14 @@
 // Static release gate: every PL/pgSQL function is checked by plpgsql_check, and the
 // database's own structural invariants (forced RLS, no table grants, definer rules) hold.
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closePool, one, sql } from '../helpers/db.ts';
 
 afterAll(closePool);
+
+// The checker is a test-only tool: it is installed here, never by a migration.
+beforeAll(async () => {
+  await sql('create extension if not exists plpgsql_check with schema extensions');
+});
 
 const SCHEMAS = ['api', 'gateway_api', 'worker_api', 'portal_private', 'portal'];
 
