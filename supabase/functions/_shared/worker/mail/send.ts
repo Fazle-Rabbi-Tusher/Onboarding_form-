@@ -142,7 +142,10 @@ export async function sendAll(mailer: Mailer, messages: readonly MailMessage[], 
   let rejectCode: string | null = null;
   for (const message of messages) {
     if (signal.aborted) {
-      retryCode ??= 'timeout';
+      // Out of time part-way through. Once any message has left, the job as a whole can no
+      // longer be called "nothing was sent".
+      if (sent > 0) unknownCode ??= 'timeout';
+      else retryCode ??= 'timeout';
       break;
     }
     const result = await sendOne(mailer, message);

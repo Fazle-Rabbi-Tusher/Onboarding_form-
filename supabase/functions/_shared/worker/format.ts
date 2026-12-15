@@ -67,8 +67,9 @@ export function requestUrl(publicUrl: string, requestId: string): string {
 /**
  * The single-use invitation link. The token travels in the fragment, so opening the link
  * sends it to no server and writes it to no access log; the portal page hands it to the
- * gateway in a signed-in POST.
+ * gateway in a signed-in POST. The fragment is the bare token: the portal page
+ * (`src/app/invite.ts`) accepts nothing else.
  */
 export function invitationUrl(publicUrl: string, token: string): string {
-  return `${publicUrl}/invite#token=${token}`;
+  return `${publicUrl}/invite#${token}`;
 }

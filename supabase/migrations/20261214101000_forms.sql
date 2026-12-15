@@ -1173,11 +1173,21 @@ insert into portal_private.form_blueprints (kind, name, schema) values
     {"id": "person", "title": "New starter", "fields": [
       {"id": "firstName", "type": "text", "label": "First name", "required": true, "maxLength": 80, "binding": "givenName"},
       {"id": "lastName", "type": "text", "label": "Last name", "required": true, "maxLength": 80, "binding": "familyName"},
+      {"id": "preferredName", "type": "text", "label": "Preferred name", "help": "Shown in the directory and email display name if different from the first name.", "maxLength": 80},
+      {"id": "employmentType", "type": "select", "label": "Employment type", "options": [
+        {"value": "full_time", "label": "Full time"},
+        {"value": "part_time", "label": "Part time"},
+        {"value": "casual", "label": "Casual"},
+        {"value": "contractor", "label": "Contractor"},
+        {"value": "temporary", "label": "Temporary"}]},
       {"id": "requestedEmail", "type": "email", "label": "Requested work email", "help": "Leave blank to use the company standard.", "binding": "workEmail"},
       {"id": "mobile", "type": "phone", "label": "Mobile number", "help": "Only if it is needed for a work phone or the directory."},
       {"id": "jobTitle", "type": "text", "label": "Job title", "required": true, "maxLength": 120, "binding": "jobTitle"},
-      {"id": "manager", "type": "text", "label": "Manager", "maxLength": 120, "binding": "manager"},
+      {"id": "manager", "type": "text", "label": "Reporting manager", "maxLength": 120, "binding": "manager"},
+      {"id": "managerEmail", "type": "email", "label": "Reporting manager's email"},
       {"id": "department", "type": "text", "label": "Department", "maxLength": 120, "binding": "department"},
+      {"id": "businessUnit", "type": "text", "label": "Business unit", "maxLength": 120},
+      {"id": "officePhone", "type": "phone", "label": "Office phone or extension", "help": "Only if a desk number is needed."},
       {"id": "location", "type": "text", "label": "Office or site", "maxLength": 120},
       {"id": "accountSetup", "type": "info", "label": "IC Technology creates the account and mailbox and confirms sign-in details with the manager by phone.", "task": {"code": "account.create", "label": "Create account and mailbox", "always": true}}
     ]},
@@ -1206,7 +1216,10 @@ insert into portal_private.form_blueprints (kind, name, schema) values
         {"value": "headset", "label": "Headset"},
         {"value": "desk_phone", "label": "Desk phone"}],
        "task": {"code": "equipment.peripherals", "label": "Supply", "perOption": true}},
-      {"id": "printers", "type": "textarea", "label": "Printers", "maxLength": 500, "task": {"code": "equipment.printers", "label": "Set up printers"}}
+      {"id": "printers", "type": "textarea", "label": "Printers", "maxLength": 500, "task": {"code": "equipment.printers", "label": "Set up printers"}},
+      {"id": "extraHardware", "type": "textarea", "label": "Other hardware", "maxLength": 500, "task": {"code": "equipment.other", "label": "Supply other hardware"}},
+      {"id": "deliveryAddress", "type": "textarea", "label": "Delivery address for equipment", "help": "A work address where possible. Leave blank to deliver to the office.", "maxLength": 300},
+      {"id": "requiredBy", "type": "date", "label": "Equipment required by"}
     ]},
     {"id": "notes", "title": "Anything else", "fields": [
       {"id": "notes", "type": "textarea", "label": "Notes for IC Technology", "help": "Never include sign-in credentials here.", "maxLength": 2000}
@@ -1233,7 +1246,8 @@ insert into portal_private.form_blueprints (kind, name, schema) values
       {"id": "teams", "type": "checkbox", "label": "Microsoft Teams", "group": "removal", "visibleWhen": {"field": "revokeAll", "notEquals": true}, "task": {"code": "teams.remove", "label": "Remove from Teams", "timing": "at_effective"}},
       {"id": "sharepoint", "type": "checkbox", "label": "SharePoint sites", "group": "removal", "visibleWhen": {"field": "revokeAll", "notEquals": true}, "task": {"code": "sharepoint.remove", "label": "Remove SharePoint access", "timing": "at_effective"}},
       {"id": "printers", "type": "checkbox", "label": "Printers", "group": "removal", "visibleWhen": {"field": "revokeAll", "notEquals": true}, "task": {"code": "printers.remove", "label": "Remove printer access"}},
-      {"id": "apps", "type": "products", "label": "Apps and licences to remove", "group": "removal", "visibleWhen": {"field": "revokeAll", "notEquals": true}, "binding": "licenceReturn", "maxQuantity": 1}
+      {"id": "apps", "type": "products", "label": "Apps and licences to remove", "group": "removal", "visibleWhen": {"field": "revokeAll", "notEquals": true}, "binding": "licenceReturn", "maxQuantity": 1},
+      {"id": "otherAccessToRevoke", "type": "textarea", "label": "Other access to revoke", "help": "Anything outside the list above, such as a vendor portal or building system.", "maxLength": 1000, "task": {"code": "other.revoke", "label": "Revoke other access", "timing": "at_effective"}}
     ]},
     {"id": "mailbox", "title": "Mailbox and files", "fields": [
       {"id": "oneDriveHandover", "type": "text", "label": "Who should receive the OneDrive files", "maxLength": 160, "task": {"code": "files.onedrive_handover", "label": "Hand over OneDrive files", "kind": "handover"}},
@@ -1250,6 +1264,7 @@ insert into portal_private.form_blueprints (kind, name, schema) values
     ]},
     {"id": "licences", "title": "Licences and equipment", "fields": [
       {"id": "licenceReview", "type": "info", "label": "Disabling an account does not release its licences. Each release is confirmed with the vendor before a seat is counted as free.", "task": {"code": "review.licences_held", "label": "Review licences held and confirm each release", "always": true}},
+      {"id": "equipmentToReturn", "type": "textarea", "label": "Equipment to return", "help": "For example laptop, phone, access card, keys.", "maxLength": 500},
       {"id": "equipmentOwner", "type": "text", "label": "Who will collect equipment", "maxLength": 160, "task": {"code": "equipment.return", "label": "Confirm equipment returned"}}
     ]},
     {"id": "notes", "title": "Anything else", "fields": [

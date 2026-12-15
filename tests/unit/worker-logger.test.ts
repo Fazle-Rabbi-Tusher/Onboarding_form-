@@ -11,6 +11,7 @@ const SENSITIVE = [
   'maya.thornton@client.example',
   'Maya Thornton starts on 21/12/2026 as an architect',
   'https://localhost:8443/invite#token=abcdefghijklmnopqrstuvwxyz012345',
+  'https://localhost:8443/invite#abcdefghijklmnopqrstuvwxyz012345',
   '{"clientSecret":"synthetic-secret-value"}',
   'smtp://user:password@relay.mail.invalid:587',
   // Keys that are all lowercase letters and digits, as many API keys and digests are.

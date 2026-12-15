@@ -37,7 +37,7 @@ export const workspaceRoutes: Route[] = [
       companyId: id,
       reasonCode: z.string().regex(/^[a-z_]{2,40}$/),
       reference: z.string().regex(/^[A-Za-z0-9 _.:#/-]{1,80}$/),
-      hours: z.int().min(1).max(72),
+      hours: z.int().min(1).max(12),
       permissions: z.array(z.string().regex(/^[a-z_.]{3,40}$/)).min(1).max(20),
     }),
     handler: (c) => c.rpc('support_grant_request', { p_payload: c.body }),
