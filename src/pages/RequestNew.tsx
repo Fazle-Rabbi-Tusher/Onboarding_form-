@@ -52,7 +52,7 @@ interface TimeCheck {
   offset?: string;
 }
 
-const TIMING_LABEL: Record<string, { title: string; help: string; time: string; optional: boolean }> = {
+export const TIMING_LABEL: Record<string, { title: string; help: string; time: string; optional: boolean }> = {
   onboard: { title: 'Start date', help: 'When the new starter needs their account and equipment ready.', time: '09:00', optional: false },
   offboard: { title: 'Access cutoff', help: 'The date and time from which the leaver should no longer have access.', time: '17:00', optional: false },
   change: { title: 'Effective from', help: 'When the change should take effect.', time: '09:00', optional: false },

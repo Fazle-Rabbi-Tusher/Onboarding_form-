@@ -237,15 +237,15 @@ test('Riley sees it completed, the seat used, and no technician-only task detail
   await shot(page, 'onboarding-18-riley-licence-inventory-after-completion');
 });
 
-// DEFECT (found by this suite, not fixed here): the "Work progress" meter on a completed request
-// is drawn in the error colour. `Meter` marks a full bar with the class `full`, and
+// Regression (found by this suite, since fixed): the "Work progress" meter on a completed request
+// was drawn in the error colour. `Meter` marked a full bar with the class `full`, and
 // `.meter.full > span { background: var(--err) }` is meant for a licence pool that is used up,
 // but the same component shows task progress, where full means every task is done.
 // Steps: open any completed request (for example the one this file just completed).
 // Expected: a full task meter is drawn in a success or neutral colour.
 // Observed: it is drawn in the error red. Screenshot: /tmp/claude-0/s/935864858084/scratchpad/shots/defect-01-task-meter-red-when-complete.png
 // Likely files: src/pages/work/common.tsx (Meter), src/pages/RequestDetail.tsx via src/pages/work/requestParts.tsx (TaskCard), src/styles.css (.meter.full).
-test.fixme('the task progress meter is not drawn in the error colour when every task is done', async () => {
+test('the task progress meter is not drawn in the error colour when every task is done', async () => {
   const { page } = riley;
   await page.goto(requestUrl);
   await expect(page.getByText('Completed', { exact: true }).first()).toBeVisible();

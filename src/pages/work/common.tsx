@@ -153,12 +153,19 @@ export function EmployeePicker({ label, chosen, onChoose, disabled }: {
   );
 }
 
-/** A 0–100 meter drawn with the fixed width classes (no inline styles are allowed). */
-export function Meter({ value, total, label }: { value: number; total: number; label: string }) {
+/**
+ * A 0–100 meter drawn with the fixed width classes (no inline styles are allowed).
+ * `capacity` (the default) measures something being used up, so a full meter is a warning;
+ * `progress` measures work being done, so a full meter is good news.
+ */
+export function Meter({ value, total, label, tone = 'capacity' }: {
+  value: number; total: number; label: string; tone?: 'capacity' | 'progress';
+}) {
   const ratio = total > 0 ? Math.min(1, Math.max(0, value / total)) : value > 0 ? 1 : 0;
   const step = Math.round(ratio * 10) * 10;
+  const finished = ratio >= 1 ? (tone === 'progress' ? ' complete' : ' full') : '';
   return (
-    <div className={`meter${ratio >= 1 ? ' full' : ''}`} role="img" aria-label={label}>
+    <div className={`meter${finished}`} role="img" aria-label={label}>
       <span className={`w-${step}`} />
     </div>
   );

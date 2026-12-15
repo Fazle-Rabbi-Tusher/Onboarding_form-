@@ -131,7 +131,7 @@ export function TaskCard({ data }: { data: RequestDetailData }) {
         <strong>{taskSummary.done} of {taskSummary.total}</strong> task{taskSummary.total === 1 ? '' : 's'} have a verified outcome
         {taskSummary.open > 0 ? ` · ${taskSummary.open} open` : ''}.
       </p>
-      <Meter value={taskSummary.done} total={taskSummary.total} label={`${taskSummary.done} of ${taskSummary.total} tasks done`} />
+      <Meter value={taskSummary.done} total={taskSummary.total} label={`${taskSummary.done} of ${taskSummary.total} tasks done`} tone="progress" />
       {data.tasks ? <DataTable caption="Tasks" columns={columns} rows={tasks} rowKey={(task) => task.id} empty="No tasks yet. Tasks are created when the request is approved." attention={(task) => task.state === 'blocked' || (task.state === 'exception' && !task.signedOffBy)} /> : null}
       <ActionError error={signoff.error && !signing ? signoff.error : null} />
       {verifying ? <VerifyDialog requestId={request.id} task={verifying} onClose={() => setVerifying(null)} /> : null}

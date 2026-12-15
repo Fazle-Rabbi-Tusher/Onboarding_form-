@@ -326,6 +326,13 @@ export function WorkspaceGrants() {
     await queryClient.invalidateQueries({ queryKey: ['api'] });
     setReview(null);
   });
+  const [revoking, setRevoking] = useState<Grant | null>(null);
+  const revoke = useAction(async () => {
+    if (!revoking) return;
+    await api.post(`/admin/grants/${revoking.grantId}/revoke`, {});
+    await queryClient.invalidateQueries({ queryKey: ['api'] });
+    setRevoking(null);
+  });
   const canReview = session.canControl('control.grant.review');
   const columns: Column<Grant>[] = [
     { key: 'company', header: 'Company', render: (g) => g.companyName },
@@ -340,7 +347,10 @@ export function WorkspaceGrants() {
           <Button small variant="primary" onClick={() => setReview({ grant: g, decision: 'approve' })}>Approve</Button>
           <Button small variant="danger" onClick={() => setReview({ grant: g, decision: 'reject' })}>Reject</Button>
         </span>
-      ) : g.state === 'requested' && g.mine ? <span className="muted small">Waiting for another operator</span> : null),
+      ) : g.state === 'requested' && g.mine ? <span className="muted small">Waiting for another operator</span>
+        : g.state === 'approved' && canReview ? (
+          <Button small variant="danger" onClick={() => setRevoking(g)}>Revoke<span className="sr-only"> access to {g.companyName} for {g.operator}</span></Button>
+        ) : null),
     },
   ];
   return (
@@ -363,6 +373,15 @@ export function WorkspaceGrants() {
         {review ? (
           <p>{review.grant.operator} asked for access to {review.grant.companyName} until {when(review.grant.expiresAt)} with: {review.grant.permissions.join(', ')}. Confirm the reason and reference match real work before approving.</p>
         ) : null}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={revoking !== null} title="Revoke support access" confirmLabel="Revoke access" danger
+        busy={revoke.busy} error={revoke.error} onConfirm={() => void revoke.run()} onClose={() => { revoke.reset(); setRevoking(null); }}
+      >
+        {revoking ? (
+          <p>{revoking.operator} will lose access to {revoking.companyName} now instead of at {when(revoking.expiresAt)}. Any session using this grant is signed out at once. This cannot be undone; a new grant would need a fresh request and approval.</p>
+        ) : null}
+        <p className="muted small">You may be asked for a fresh authenticator code.</p>
       </ConfirmDialog>
     </>
   );

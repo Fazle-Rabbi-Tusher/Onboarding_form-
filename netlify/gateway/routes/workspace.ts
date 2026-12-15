@@ -50,6 +50,16 @@ export const workspaceRoutes: Route[] = [
       return c.rpc('support_grant_review', { p_payload: { grantId: c.params.id, decision: c.body.decision }, p_proof: proof });
     },
   }),
+  defineRoute('POST', '/admin/grants/:id/revoke', {
+    summary: 'End an approved support grant early and sign out the sessions using it.', tag: 'Workspace', access: 'active',
+    async handler(c) {
+      // Requesting a grant needs a fresh authenticator check; ending one needs the same. The
+      // proof can only be issued within the step-up window, so a stale session is refused here
+      // with step_up_required and the portal asks for a code before retrying.
+      const proof = await c.proof('support_grant.review', c.params.id as string, null, { decision: 'revoke' });
+      return c.rpc('support_grant_review', { p_payload: { grantId: c.params.id, decision: 'revoke' }, p_proof: proof });
+    },
+  }),
   defineRoute('GET', '/admin/jobs', {
     summary: 'Queue health across companies: counts and lag only.', tag: 'Workspace', access: 'active',
     handler: (c) => c.rpc('admin_jobs'),

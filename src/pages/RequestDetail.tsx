@@ -1,15 +1,18 @@
 // One request: what was asked, who approved it, the work done and the helpdesk ticket.
 // Every action shown here is one the server said this person may take right now.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { api } from '../lib/api.ts';
-import { KIND_LABEL, STATE_LABEL, formatDateTime, formatLocal, sentence } from '../lib/format.ts';
+import { fieldLabel, validate, type Answers } from '@shared/forms.ts';
+import { ApiError, api } from '../lib/api.ts';
+import { KIND_LABEL, STATE_LABEL, describeField, formatDateTime, formatLocal, sentence } from '../lib/format.ts';
 import { useApi } from '../lib/query.ts';
 import { useSession } from '../lib/session.tsx';
-import { AnswerSummary } from '../forms/FormRenderer.tsx';
+import { AnswerSummary, FormRenderer, type CatalogueItem } from '../forms/FormRenderer.tsx';
 import {
-  Badge, Banner, Button, Card, ConfirmDialog, DataTable, PageHeader, QueryState, SelectField, StateBadge, TextAreaField, type Column,
+  Badge, Banner, Button, Card, CheckField, ConfirmDialog, DataTable, PageHeader, QueryState, SelectField, StateBadge, TextAreaField, TextField,
+  type Column,
 } from '../ui/index.tsx';
+import { TIMING_LABEL, type FormDetail } from './RequestNew.tsx';
 import { RequestFlags } from './shared.tsx';
 import { ActionError, useCommand, useIntentKey } from './work/common.tsx';
 import { FilesCard, TaskCard, TicketCard } from './work/requestParts.tsx';
@@ -33,6 +36,215 @@ const CANCEL_REASONS = [
 
 type Line = RequestDetailData['lines'][number];
 
+// The server checks the change reason against this length; the gateway allows a little more.
+const CHANGE_REASON_MAX = 300;
+
+/**
+ * Change the answers of a request the viewer raised. The form is the company's currently
+ * published version, pre-filled with this revision's answers. Sending creates a new revision:
+ * earlier approvals no longer apply. The server decides whether this is allowed.
+ */
+function ReviseForm({ data, onDone, onCancel }: { data: RequestDetailData; onDone(message: string): void; onCancel(): void }) {
+  const form = useApi<FormDetail>(`/forms/${data.form.id}`);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+  return (
+    <section className="formsection stack" aria-labelledby="revise-title">
+      <h2 id="revise-title" ref={headingRef} tabIndex={-1}>Revise {data.request.reference}</h2>
+      <p className="muted">Change the answers below and say what changed. Sending creates revision {data.request.revision + 1}: any approval already given no longer applies, so the request goes back for approval.</p>
+      <QueryState query={form}>
+        {(detail) => <ReviseEditor key={`${detail.form.id}:${detail.form.version}`} data={data} detail={detail} onDone={onDone} onCancel={onCancel} />}
+      </QueryState>
+      {form.isError ? <div className="row"><Button onClick={onCancel}>Close</Button></div> : null}
+    </section>
+  );
+}
+
+function ReviseEditor({ data, detail, onDone, onCancel }: {
+  data: RequestDetailData; detail: FormDetail; onDone(message: string): void; onCancel(): void;
+}) {
+  const { request } = data;
+  const schema = detail.form.schema;
+  const timing = TIMING_LABEL[request.kind] ?? { title: 'Effective from', help: '', time: '09:00', optional: false };
+  const originalLocal = request.immediate ? '' : (request.effectiveLocal ?? '').slice(0, 16);
+  const [answers, setAnswers] = useState<Answers>(() => data.answers ?? {});
+  const [immediate, setImmediate] = useState(request.kind === 'offboard' && request.immediate);
+  const [date, setDate] = useState(originalLocal.slice(0, 10));
+  const [time, setTime] = useState(originalLocal.slice(11, 16) || timing.time);
+  const [offsets, setOffsets] = useState<string[] | null>(null);
+  const [offset, setOffset] = useState('');
+  const [changeReason, setChangeReason] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [timeError, setTimeError] = useState<string | null>(null);
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  const [formErrors, setFormErrors] = useState<string[]>([]);
+  const summary = useRef<HTMLDivElement>(null);
+  const intent = useIntentKey();
+  const catalogue: CatalogueItem[] = detail.catalogue ?? [];
+  const effectiveLocal = date ? `${date}T${time || '00:00'}` : '';
+
+  const change = (fieldId: string, value: unknown): void => {
+    setAnswers((current) => {
+      const next = { ...current };
+      if (value === undefined) delete next[fieldId];
+      else next[fieldId] = value;
+      return next;
+    });
+    setErrors((current) => {
+      if (!(fieldId in current)) return current;
+      const next = { ...current };
+      delete next[fieldId];
+      return next;
+    });
+  };
+  const changeTime = (): void => {
+    setTimeError(null);
+    setOffsets(null);
+    setOffset('');
+  };
+  const showProblems = (): void => {
+    window.requestAnimationFrame(() => summary.current?.focus());
+  };
+
+  const send = useCommand(async () => {
+    const { clean, issues } = validate(schema, answers);
+    const found: Record<string, string> = {};
+    for (const issue of issues) found[issue.field] ??= issue.code;
+    const reason = changeReason.trim();
+    const whenProblem = !immediate && !effectiveLocal && !timing.optional ? 'required' : null;
+    setErrors(found);
+    setFormErrors([]);
+    setTimeError(whenProblem);
+    setReasonError(reason ? null : 'Say what changed, so approvers can see why.');
+    if (issues.length > 0 || whenProblem || !reason) {
+      showProblems();
+      return;
+    }
+    // The original offset still disambiguates the original local time; a new time is
+    // resolved afresh by the server, which asks if it happens twice.
+    const keepOffset = !immediate && effectiveLocal === originalLocal && request.utcOffset ? request.utcOffset : null;
+    const chosenOffset = !immediate && offset ? offset : keepOffset;
+    const payload = {
+      expectedRevision: request.revision,
+      changeReason: reason,
+      formVersion: detail.form.version,
+      answers: clean,
+      ...(immediate ? { immediate: true } : {}),
+      ...(!immediate && effectiveLocal ? { effectiveLocal } : {}),
+      ...(!immediate && effectiveLocal && request.timeZone ? { timeZone: request.timeZone } : {}),
+      ...(!immediate && effectiveLocal && chosenOffset ? { offset: chosenOffset } : {}),
+    };
+    try {
+      const result = await api.post<{ revision?: number }>(`/requests/${request.id}/revise`, payload, { key: intent.keyFor(payload) });
+      intent.clear();
+      onDone(`Your changes were saved as revision ${result.revision ?? request.revision + 1}. Earlier approvals no longer apply, so the request is waiting for approval again.`);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 422 && error.fields.length > 0) {
+        const fromServer: Record<string, string> = {};
+        const general: string[] = [];
+        for (const item of error.fields) {
+          if (item.field === '_time') {
+            setTimeError(item.code);
+            if (item.offsets?.length) setOffsets(item.offsets);
+          } else if (item.field === '_form' || item.field === 'changeReason') general.push(item.code);
+          else fromServer[item.field] ??= item.code;
+        }
+        setErrors(fromServer);
+        setFormErrors(general);
+        showProblems();
+        return;
+      }
+      throw error;
+    }
+  });
+
+  const problemCount = Object.keys(errors).length + formErrors.length + (timeError ? 1 : 0) + (reasonError ? 1 : 0);
+  const busy = send.busy;
+
+  return (
+    <form className="stack" noValidate onSubmit={(event) => {
+      event.preventDefault();
+      void send.run();
+    }}>
+      {detail.form.version !== data.form.version ? (
+        <Banner tone="warning"><p>The form was updated after this request was raised. Your answers were kept where the questions still exist. Check each section before sending.</p></Banner>
+      ) : null}
+      <div ref={summary} tabIndex={-1}>
+        {problemCount > 0 ? (
+          <Banner tone="danger" title={`${problemCount} thing${problemCount === 1 ? '' : 's'} to fix before this can be sent`}>
+            <ul>
+              {Object.entries(errors).map(([fieldId, code]) => (
+                <li key={fieldId}><a href={`#field-${fieldId}`}>{fieldLabel(schema, fieldId)}</a>: {describeField(code)}</li>
+              ))}
+              {timeError ? <li><a href="#field-revise-timing">{timing.title}</a>: {describeField(timeError)}</li> : null}
+              {reasonError ? <li><a href="#field-revise-reason">What changed</a>: {reasonError}</li> : null}
+              {formErrors.map((code) => <li key={code}>{describeField(code)}</li>)}
+            </ul>
+          </Banner>
+        ) : null}
+      </div>
+
+      <FormRenderer schema={schema} answers={answers} errors={errors} catalogue={catalogue} canSearchEmployees={detail.canSearchEmployees} disabled={busy} onChange={change} />
+
+      <section className="formsection stack" id="field-revise-timing" aria-labelledby="revise-timing-title">
+        <h2 id="revise-timing-title">{timing.title}</h2>
+        <p className="muted">{timing.help} Times are in {(request.timeZone ?? detail.timeZone).replace(/_/g, ' ')} time.</p>
+        {request.kind === 'offboard' ? (
+          <CheckField
+            label="Leaving immediately: treat as urgent" checked={immediate} disabled={busy}
+            help="Uses the time the server receives this change. IC Technology is alerted straight away."
+            onChange={(value) => {
+              setImmediate(value);
+              changeTime();
+            }}
+          />
+        ) : null}
+        {immediate ? null : (
+          <div className="grid-3">
+            <TextField label="Date" type="date" value={date} required={!timing.optional} disabled={busy} error={timeError ? describeField(timeError) : null} onChange={(value) => {
+              setDate(value);
+              changeTime();
+            }} />
+            <TextField label="Time" type="time" value={time} disabled={busy} onChange={(value) => {
+              setTime(value);
+              changeTime();
+            }} />
+          </div>
+        )}
+        {!immediate && offsets ? (
+          <SelectField
+            label="This time happens twice that day. Which one do you mean?" value={offset} placeholder="Choose…" required
+            options={offsets.map((value, position) => ({ value, label: `${position === 0 ? 'The first' : 'The second'} (UTC${value})` }))}
+            onChange={(value) => {
+              setOffset(value);
+              setTimeError(null);
+            }}
+          />
+        ) : null}
+      </section>
+
+      <div id="field-revise-reason">
+        <TextAreaField
+          label="What changed" required value={changeReason} maxLength={CHANGE_REASON_MAX} disabled={busy}
+          help="Approvers see this next to the new revision."
+          onChange={(value) => {
+            setChangeReason(value);
+            setReasonError(null);
+          }} error={reasonError}
+        />
+      </div>
+
+      <ActionError error={send.error} />
+      <div className="row">
+        <Button type="submit" variant="primary" busy={busy}>Send revision for approval</Button>
+        <Button disabled={busy} onClick={onCancel}>Cancel</Button>
+      </div>
+    </form>
+  );
+}
+
 function Actions({ data }: { data: RequestDetailData }) {
   const { can, request } = data;
   const [deciding, setDeciding] = useState<'approve' | 'reject' | null>(null);
@@ -42,8 +254,15 @@ function Actions({ data }: { data: RequestDetailData }) {
   const [reasonCode, setReasonCode] = useState('');
   const [reviewing, setReviewing] = useState<'approve' | 'reject' | null>(null);
   const [confirmComplete, setConfirmComplete] = useState(false);
+  const [revising, setRevising] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const intent = useIntentKey();
+  const stopRevising = (message?: string): void => {
+    setRevising(false);
+    if (message) setDone(message);
+    // Focus goes back to where the person started, once the form has gone.
+    window.requestAnimationFrame(() => document.getElementById('revise-open')?.focus());
+  };
   const close = (): void => {
     setDeciding(null);
     setCancelling(false);
@@ -112,9 +331,15 @@ function Actions({ data }: { data: RequestDetailData }) {
           <Button variant="primary" onClick={() => setReviewing('approve')}>Approve cancellation</Button>
           <Button onClick={() => setReviewing('reject')}>Decline cancellation</Button>
         </> : null}
+        {can.revise && !revising ? (
+          <Button id="revise-open" onClick={() => {
+            setDone(null);
+            setRevising(true);
+          }}>Revise request</Button>
+        ) : null}
         {can.cancel ? <Button variant="danger" onClick={() => setCancelling(true)}>Cancel request</Button> : null}
       </div>
-      {can.revise ? <p className="muted small">Need to change something? Cancel this request with the reason “Details changed” and raise a corrected one.</p> : null}
+      {can.revise && revising ? <ReviseForm data={data} onDone={(message) => stopRevising(message)} onCancel={() => stopRevising()} /> : null}
 
       <ConfirmDialog
         open={deciding !== null} title={deciding === 'approve' ? `Approve ${request.reference}` : `Reject ${request.reference}`}
@@ -313,5 +538,8 @@ export function RequestDetail() {
   const valid = /^[0-9a-f-]{36}$/i.test(id);
   const query = useApi<RequestDetailData>(valid ? `/requests/${id}` : null);
   if (!valid) return <><PageHeader title="Request not found" /><Card><p>That request does not exist. <Link to="/requests">Back to requests</Link>.</p></Card></>;
+  // The same generic notice whether the request does not exist or is not visible to this
+  // person; only the page heading is added so the page still has a title.
+  if (query.isError) return <><PageHeader title="Request" /><QueryState query={query}>{() => null}</QueryState></>;
   return <QueryState query={query}>{(data) => <Detail data={data} />}</QueryState>;
 }

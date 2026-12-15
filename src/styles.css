@@ -376,6 +376,7 @@ dialog.dialog::backdrop { background: rgb(21 38 47 / 55%); }
 .meter { height: 0.55rem; border-radius: 999px; background: var(--line); overflow: hidden; min-width: 6rem; }
 .meter > span { display: block; height: 100%; background: var(--pumpkin); border-radius: 999px; }
 .meter.full > span { background: var(--err); }
+.meter.complete > span { background: var(--ok); }
 .w-0 { width: 0; } .w-10 { width: 10%; } .w-20 { width: 20%; } .w-30 { width: 30%; } .w-40 { width: 40%; } .w-50 { width: 50%; }
 .w-60 { width: 60%; } .w-70 { width: 70%; } .w-80 { width: 80%; } .w-90 { width: 90%; } .w-100 { width: 100%; }
 .tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; border-bottom: 1px solid var(--line-2); margin-bottom: 1.25rem; }
