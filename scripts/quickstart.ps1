@@ -83,8 +83,8 @@ Invoke-Step 'Rebuilding the local database with synthetic data' @('run', 'db:res
 Write-Host ''
 Write-Host 'Local portal is ready to start.' -ForegroundColor Green
 Write-Host "  Portal:        $PortalUrl   (self-signed certificate: accept the browser warning once)"
-Write-Host "  Mail catcher:  $MailUrl   (sign-in codes arrive here)"
-Write-Host '  Authenticator: npm run local:totp   (in a second PowerShell window)'
+Write-Host "  Mail catcher:  $MailUrl   (sign-in codes and helpdesk emails arrive here)"
+Write-Host '  Sign in as:    anyone@acacia.example, or anyone@ictechnology.com.au for the admin screens'
 Write-Host ''
 Write-Host 'Starting the portal. Press Ctrl+C to stop it.'
 

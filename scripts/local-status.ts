@@ -1,6 +1,6 @@
-// npm run local:status: shows where the local services are. Keys are never printed.
+// npm run local:status: shows whether the local services are running. Secrets are never printed.
 import { existsSync } from 'node:fs';
-import { ENV_FILE, IDENTITY_FILE, stackStatus } from './lib/local.ts';
+import { ENV_FILE, stackStatus } from './lib/local.ts';
 
 const status = await stackStatus();
 if (!status) {
@@ -8,7 +8,6 @@ if (!status) {
   process.exit(1);
 }
 console.log(`Local stack is running.
-  Supabase API     ${status.apiUrl}
+  Database         ${new URL(status.dbUrl).host}
   Mail catcher     ${status.mailUrl}
-  Local secrets    ${existsSync(ENV_FILE) ? 'present (.local/env.json)' : 'missing: run npm run local:start'}
-  Demo identities  ${existsSync(IDENTITY_FILE) ? 'present (.local/identities.json)' : 'missing: run npm run db:reset:local'}`);
+  Local secrets    ${existsSync(ENV_FILE) ? 'present (.local/env.json)' : 'missing: run npm run local:start'}`);

@@ -3,10 +3,7 @@ import type { Config, Context } from '@netlify/functions';
 import { handle } from '../gateway/app.ts';
 
 export default async function api(request: Request, context: Context): Promise<Response> {
-  return handle(request, {
-    clientIp: context.ip ?? null,
-    waitUntil: (work) => context.waitUntil(work),
-  });
+  return handle(request, { clientIp: context.ip ?? null });
 }
 
 export const config: Config = {

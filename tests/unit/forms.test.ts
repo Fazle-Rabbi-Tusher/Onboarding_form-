@@ -1,234 +1,124 @@
 import { describe, expect, it } from 'vitest';
-import {
-  answerPresent, applyPreset, evaluate, fieldLabel, validate, walk, type Condition, type FormField, type FormSchema,
-} from '../../shared/forms.ts';
+import { CHANGE, FORMS, KINDS, OFFBOARD, ONBOARD, PURCHASE, isKind, referenceOf, subjectOf } from '../../shared/catalog.ts';
+import { answerText, licenceChanges, validate, walk, type FormField } from '../../shared/forms.ts';
 
-function form(fields: FormField[], extra: Partial<FormSchema> = {}): FormSchema {
-  return { schemaVersion: 1, sections: [{ id: 's1', title: 'Details', fields }], ...extra };
-}
+const A = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const B = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+const name = (id: string): string => (id === A ? 'Microsoft 365' : id === B ? 'Adobe Acrobat' : 'Unknown licence');
 
-function codes(schema: FormSchema, answers: Record<string, unknown>): Record<string, string> {
-  return Object.fromEntries(validate(schema, answers).issues.map((i) => [i.field, i.code]));
-}
+const starter = { firstName: 'Jordan', lastName: 'Lee', jobTitle: 'Architect', startDate: '2027-01-11' };
 
-describe('answerPresent', () => {
-  it.each([
-    [null, false], [undefined, false], ['', false], ['   ', false], ['x', true],
-    [false, false], [true, true], [[], false], [['a'], true], [{}, false], [{ a: 1 }, true], [0, true],
-  ])('%j is present: %s', (value, expected) => {
-    expect(answerPresent(value)).toBe(expected);
-  });
-});
-
-describe('evaluate', () => {
-  const answers = { role: 'architect', laptop: true, apps: ['revit', 'bluebeam'], blank: '  ' };
-
-  it('equals and notEquals compare exactly', () => {
-    expect(evaluate({ field: 'role', equals: 'architect' }, answers)).toBe(true);
-    expect(evaluate({ field: 'role', equals: 'Architect' }, answers)).toBe(false);
-    expect(evaluate({ field: 'role', notEquals: 'engineer' }, answers)).toBe(true);
-    expect(evaluate({ field: 'laptop', equals: true }, answers)).toBe(true);
-  });
-
-  it('treats an unanswered checkbox as false and any other unanswered field as equal to nothing', () => {
-    expect(evaluate({ field: 'missing', equals: false }, answers)).toBe(true);
-    expect(evaluate({ field: 'missing', notEquals: true }, answers)).toBe(true);
-    expect(evaluate({ field: 'missing', equals: '' }, answers)).toBe(false);
-    expect(evaluate({ field: 'missing', notEquals: 'x' }, answers)).toBe(true);
-  });
-
-  it('in matches a single value or any member of a list, and never a blank', () => {
-    expect(evaluate({ field: 'role', in: ['engineer', 'architect'] }, answers)).toBe(true);
-    expect(evaluate({ field: 'apps', in: ['bluebeam'] }, answers)).toBe(true);
-    expect(evaluate({ field: 'apps', in: ['autocad'] }, answers)).toBe(false);
-    expect(evaluate({ field: 'missing', in: ['x'] }, answers)).toBe(false);
-    expect(evaluate({ field: 'laptop', in: ['true'] }, answers)).toBe(false);
-  });
-
-  it('answered follows answerPresent', () => {
-    expect(evaluate({ field: 'role', answered: true }, answers)).toBe(true);
-    expect(evaluate({ field: 'blank', answered: true }, answers)).toBe(false);
-    expect(evaluate({ field: 'blank', answered: false }, answers)).toBe(true);
-  });
-
-  it('combines with all, any and not', () => {
-    const yes: Condition = { field: 'role', equals: 'architect' };
-    const no: Condition = { field: 'role', equals: 'engineer' };
-    expect(evaluate({ all: [yes, yes] }, answers)).toBe(true);
-    expect(evaluate({ all: [yes, no] }, answers)).toBe(false);
-    expect(evaluate({ any: [no, yes] }, answers)).toBe(true);
-    expect(evaluate({ any: [no, no] }, answers)).toBe(false);
-    expect(evaluate({ not: no }, answers)).toBe(true);
-    expect(evaluate({ all: [] }, answers)).toBe(true);
-    expect(evaluate({ any: [] }, answers)).toBe(false);
-  });
-
-  it('is false for a missing or unknown condition and for nesting deeper than four', () => {
-    expect(evaluate(undefined, answers)).toBe(false);
-    expect(evaluate({ field: 'role' } as unknown as Condition, answers)).toBe(false);
-    const leaf: Condition = { field: 'role', equals: 'architect' };
-    const nest = (depth: number): Condition => (depth === 0 ? leaf : { all: [nest(depth - 1)] });
-    expect(evaluate(nest(4), answers)).toBe(true);
-    expect(evaluate(nest(5), answers)).toBe(false);
-  });
-});
-
-describe('walk and visibleWhen', () => {
-  const schema = form([
-    { id: 'needsLaptop', type: 'checkbox', label: 'Needs a laptop' },
-    { id: 'laptopModel', type: 'select', label: 'Model', visibleWhen: { field: 'needsLaptop', equals: true }, options: [{ value: 'x1', label: 'X1' }] },
-    { id: 'note', type: 'info', label: 'Laptops take a week', visibleWhen: { field: 'needsLaptop', equals: true } },
-    { id: 'email', type: 'email', label: 'Email' },
-  ]);
-
-  it('hides a field and leaves its answer out of the clean answers', () => {
-    const { states, clean } = walk(schema, { needsLaptop: false, laptopModel: 'x1', email: '  Jo@Example.COM ' });
-    expect(states.find((s) => s.field.id === 'laptopModel')?.visible).toBe(false);
-    expect(states.find((s) => s.field.id === 'note')?.visible).toBe(false);
-    expect(clean).toEqual({ email: 'jo@example.com' });
-  });
-
-  it('shows the field and keeps its answer once the condition holds', () => {
-    const { states, clean } = walk(schema, { needsLaptop: true, laptopModel: 'x1' });
-    expect(states.find((s) => s.field.id === 'laptopModel')?.visible).toBe(true);
-    expect(clean).toEqual({ needsLaptop: true, laptopModel: 'x1' });
-  });
-
-  it('only lets a condition see earlier answers', () => {
-    const backwards = form([
-      { id: 'later', type: 'text', label: 'Later', visibleWhen: { field: 'first', answered: true } },
-      { id: 'first', type: 'text', label: 'First' },
-    ]);
-    expect(walk(backwards, { first: 'a', later: 'b' }).clean).toEqual({ first: 'a' });
-  });
-
-  it('hides every field of a hidden section', () => {
-    const schemaWithSection: FormSchema = {
-      schemaVersion: 1,
-      sections: [
-        { id: 'a', title: 'A', fields: [{ id: 'leaving', type: 'checkbox', label: 'Leaving' }] },
-        { id: 'b', title: 'B', visibleWhen: { field: 'leaving', equals: true }, fields: [{ id: 'lastDay', type: 'date', label: 'Last day', required: true }] },
-      ],
-    };
-    const result = validate(schemaWithSection, { lastDay: '2027-01-01' });
-    expect(result.clean).toEqual({});
-    expect(result.issues).toEqual([]);
-    expect(validate(schemaWithSection, { leaving: true }).issues).toEqual([{ field: 'lastDay', code: 'required' }]);
-  });
-
-  it('normalises textarea line endings and drops blank answers', () => {
-    const notes = form([{ id: 'n', type: 'textarea', label: 'Notes' }, { id: 't', type: 'text', label: 'T' }]);
-    expect(walk(notes, { n: ' a\r\nb ', t: '   ' }).clean).toEqual({ n: 'a\nb' });
-  });
-});
-
-describe('requiredWhen', () => {
-  const schema = form([
-    { id: 'kind', type: 'select', label: 'Kind', options: [{ value: 'contractor', label: 'Contractor' }, { value: 'staff', label: 'Staff' }] },
-    { id: 'endDate', type: 'date', label: 'End date', requiredWhen: { field: 'kind', equals: 'contractor' } },
-  ]);
-
-  it('requires the field only while the condition holds', () => {
-    expect(codes(schema, { kind: 'contractor' })).toEqual({ endDate: 'required' });
-    expect(codes(schema, { kind: 'staff' })).toEqual({});
-    expect(codes(schema, { kind: 'contractor', endDate: '2027-06-30' })).toEqual({});
-  });
-
-  it('never requires a hidden field', () => {
-    const hidden = form([{ id: 'x', type: 'text', label: 'X', required: true, visibleWhen: { field: 'y', answered: true } }]);
-    expect(walk(hidden, {}).states[0]?.required).toBe(false);
-    expect(codes(hidden, {})).toEqual({});
-  });
-});
-
-describe('validate error codes', () => {
-  const options = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }];
-  const schema = form([
-    { id: 'text', type: 'text', label: 'Text', maxLength: 5 },
-    { id: 'area', type: 'textarea', label: 'Area', maxLength: 99_999 },
-    { id: 'email', type: 'email', label: 'Email' },
-    { id: 'phone', type: 'phone', label: 'Phone' },
-    { id: 'date', type: 'date', label: 'Date' },
-    { id: 'select', type: 'select', label: 'Select', options },
-    { id: 'multi', type: 'multiselect', label: 'Multi', options },
-    { id: 'check', type: 'checkbox', label: 'Check' },
-    { id: 'number', type: 'number', label: 'Number', min: 1, max: 10 },
-    { id: 'products', type: 'products', label: 'Products', maxQuantity: 3 },
-    { id: 'employee', type: 'employee', label: 'Employee' },
-    { id: 'access', type: 'access', label: 'Access' },
-    { id: 'must', type: 'text', label: 'Must', required: true },
-  ]);
-
-  it('accepts good answers', () => {
-    expect(codes(schema, {
-      text: 'abc', area: 'x', email: 'jo@client.example', phone: '+61 2 9999 0000', date: '2027-02-28',
-      select: 'a', multi: ['a', 'b'], check: true, number: 10, products: [{ productId: 'p', quantity: 3 }],
-      employee: { ref: 'E1001' }, access: [{ action: 'add', resourceType: 'share', label: 'Projects' }], must: 'yes',
-    })).toEqual({});
-  });
-
-  it('reports each kind of problem with its own code', () => {
-    expect(codes(schema, {
-      text: 'abcdef', area: 'y'.repeat(4001), email: 'not-an-email', phone: 'call me', date: '2027-13-45',
-      select: 'z', multi: ['a', 'z'], check: 'yes', number: 11, products: [{ productId: 'p', quantity: 4 }],
-      employee: { ref: '   ' }, access: [{ action: 'add', resourceType: 'share', label: 'P' }, { action: 'remove', resourceType: 'share', label: 'p' }],
-    })).toEqual({
-      text: 'too_long', area: 'too_long', email: 'email', phone: 'phone', date: 'date', select: 'option', multi: 'option',
-      check: 'type', number: 'range', products: 'quantity', employee: 'employee', access: 'incompatible_actions', must: 'required',
-    });
-  });
-
-  it('separates number type from range, and checks access labels', () => {
-    expect(codes(schema, { must: 'x', number: 2.5 })).toEqual({ number: 'number' });
-    expect(codes(schema, { must: 'x', number: 0 })).toEqual({ number: 'range' });
-    expect(codes(schema, { must: 'x', access: [{ action: 'add', resourceType: 'share', label: 'x'.repeat(161) }] })).toEqual({ access: 'label' });
-    expect(codes(schema, { must: 'x', products: 'one' })).toEqual({ products: 'type' });
-  });
-
-  it('accepts only real calendar days, as the database date cast does', () => {
-    expect(codes(schema, { must: 'x', date: '2028-02-29' })).toEqual({});
-    for (const date of ['2027-02-29', '2027-02-30', '2027-04-31', '2027-00-10', '27-01-01']) {
-      expect(codes(schema, { must: 'x', date }), date).toEqual({ date: 'date' });
+describe('catalog', () => {
+  it('has the four request types, each with sections and unique field ids', () => {
+    expect(KINDS).toEqual(['onboard', 'offboard', 'change', 'purchase']);
+    for (const kind of KINDS) {
+      const ids = FORMS[kind].sections.flatMap((section) => section.fields.map((field) => field.id));
+      expect(new Set(ids).size, kind).toBe(ids.length);
+      expect(FORMS[kind].kind).toBe(kind);
     }
+    expect(isKind('onboard')).toBe(true);
+    expect(isKind('approve')).toBe(false);
   });
 
-  it('accepts an existing employee by id', () => {
-    expect(codes(schema, { must: 'x', employee: { employeeId: '00000000-0000-4000-8000-000000000000' } })).toEqual({});
-  });
-
-  it('ignores info fields', () => {
-    const info = form([{ id: 'i', type: 'info', label: 'Read this', required: true }]);
-    expect(validate(info, {}).issues).toEqual([]);
+  it('formats references with at least four digits', () => {
+    expect(referenceOf(1)).toBe('ICT-0001');
+    expect(referenceOf('12345')).toBe('ICT-12345');
   });
 });
 
-describe('applyPreset', () => {
-  const schema = form([
-    { id: 'role', type: 'text', label: 'Role' },
-    { id: 'apps', type: 'multiselect', label: 'Apps', options: [{ value: 'revit', label: 'Revit' }] },
-  ], {
-    presets: [{ id: 'architect', label: 'Architect', values: { role: 'Architect', apps: ['revit'], isAdmin: true } }],
+describe('validate', () => {
+  it('accepts a minimal new starter', () => {
+    expect(validate(ONBOARD, starter).issues).toEqual([]);
   });
 
-  it('sets only fields that exist in the form and keeps other answers', () => {
-    const before = { role: 'Old', other: 'kept' };
-    const after = applyPreset(schema, before, 'architect');
-    expect(after).toEqual({ role: 'Architect', apps: ['revit'], other: 'kept' });
-    expect(after).not.toHaveProperty('isAdmin');
-    expect(before).toEqual({ role: 'Old', other: 'kept' });
+  it('reports every missing required answer', () => {
+    const fields = validate(ONBOARD, {}).issues.map((issue) => issue.field).sort();
+    expect(fields).toEqual(['firstName', 'jobTitle', 'lastName', 'startDate']);
+    expect(validate(ONBOARD, {}).issues.every((issue) => issue.code === 'required')).toBe(true);
   });
 
-  it('returns the answers unchanged for an unknown preset', () => {
-    const before = { role: 'Old' };
-    expect(applyPreset(schema, before, 'nope')).toBe(before);
-    expect(applyPreset(form([]), before, 'architect')).toBe(before);
+  it('rejects impossible dates, bad emails and unknown options', () => {
+    const { issues } = validate(ONBOARD, { ...starter, startDate: '2027-02-30', requestedEmail: 'nope', employmentType: 'boss' });
+    expect(issues).toEqual(expect.arrayContaining([
+      { field: 'startDate', code: 'date' },
+      { field: 'requestedEmail', code: 'email' },
+      { field: 'employmentType', code: 'option' },
+    ]));
+  });
+
+  it('drops answers to fields that are hidden, and answers the form does not have', () => {
+    const { clean, issues } = validate(OFFBOARD, {
+      employeeName: 'Sam', employeeEmail: 'sam@acacia.example', lastWorkingDay: '2027-01-15', mailbox: 'convert_shared',
+      forwardEmail: false, forwardTo: 'x@y.example', invented: 'value',
+    });
+    expect(issues).toEqual([]);
+    expect(clean).not.toHaveProperty('forwardTo');
+    expect(clean).not.toHaveProperty('invented');
+  });
+
+  it('requires the forwarding address only when forwarding is ticked', () => {
+    const base = { employeeName: 'Sam', employeeEmail: 'sam@acacia.example', lastWorkingDay: '2027-01-15', mailbox: 'convert_shared' };
+    expect(validate(OFFBOARD, { ...base, forwardEmail: true }).issues).toEqual([{ field: 'forwardTo', code: 'required' }]);
+    expect(validate(OFFBOARD, { ...base, forwardEmail: true, forwardTo: 'pat@acacia.example' }).issues).toEqual([]);
+  });
+
+  it('checks licence lines: ids, duplicates and quantities', () => {
+    expect(validate(ONBOARD, { ...starter, licences: [{ licenceId: 'not-a-uuid', quantity: 1 }] }).issues).toEqual([{ field: 'licences', code: 'type' }]);
+    expect(validate(ONBOARD, { ...starter, licences: [{ licenceId: A, quantity: 1 }, { licenceId: A, quantity: 1 }] }).issues).toEqual([{ field: 'licences', code: 'type' }]);
+    // A new starter takes one seat of each licence; a purchase can ask for many.
+    expect(validate(ONBOARD, { ...starter, licences: [{ licenceId: A, quantity: 2 }] }).issues).toEqual([{ field: 'licences', code: 'quantity' }]);
+    expect(validate(PURCHASE, { justification: 'Growing', licences: [{ licenceId: A, quantity: 20 }] }).issues).toEqual([]);
+  });
+
+  it('checks access lines', () => {
+    const base = { employeeName: 'Sam', employeeEmail: 'sam@acacia.example', justification: 'Project' };
+    expect(validate(CHANGE, { ...base, accessLines: [{ action: 'add', resourceType: 'teams', label: 'Design' }] }).issues).toEqual([]);
+    expect(validate(CHANGE, { ...base, accessLines: [{ action: 'add', resourceType: 'teams', label: '  ' }] }).issues).toEqual([{ field: 'accessLines', code: 'label' }]);
+    expect(validate(CHANGE, { ...base, accessLines: [{ action: 'add', resourceType: 'teleport', label: 'x' }] }).issues).toEqual([{ field: 'accessLines', code: 'option' }]);
+    expect(validate(CHANGE, {
+      ...base, accessLines: [{ action: 'add', resourceType: 'teams', label: 'Design' }, { action: 'remove', resourceType: 'teams', label: 'design' }],
+    }).issues).toEqual([{ field: 'accessLines', code: 'duplicate' }]);
   });
 });
 
-describe('fieldLabel', () => {
-  it('finds a label or falls back to the id', () => {
-    const schema = form([{ id: 'role', type: 'text', label: 'Role' }]);
-    expect(fieldLabel(schema, 'role')).toBe('Role');
-    expect(fieldLabel(schema, 'gone')).toBe('gone');
+describe('licenceChanges', () => {
+  it('takes a seat for a new starter', () => {
+    const { clean } = validate(ONBOARD, { ...starter, licences: [{ licenceId: A, quantity: 1 }] });
+    expect([...licenceChanges(ONBOARD, clean)]).toEqual([[A, 1]]);
+  });
+
+  it('returns a seat for a leaver', () => {
+    const { clean } = walk(OFFBOARD, { licences: [{ licenceId: A, quantity: 1 }, { licenceId: B, quantity: 1 }] });
+    expect(Object.fromEntries(licenceChanges(OFFBOARD, clean))).toEqual({ [A]: -1, [B]: -1 });
+  });
+
+  it('nets out adding and removing the same licence in one change', () => {
+    const { clean } = walk(CHANGE, { addLicences: [{ licenceId: A, quantity: 1 }], removeLicences: [{ licenceId: A, quantity: 1 }, { licenceId: B, quantity: 1 }] });
+    expect(Object.fromEntries(licenceChanges(CHANGE, clean))).toEqual({ [B]: -1 });
+  });
+
+  it('never changes counts for a purchase request', () => {
+    const { clean } = walk(PURCHASE, { licences: [{ licenceId: A, quantity: 5 }] });
+    expect(licenceChanges(PURCHASE, clean).size).toBe(0);
+  });
+});
+
+describe('subjectOf and answerText', () => {
+  it('names the person, or the licences being bought', () => {
+    expect(subjectOf('onboard', { firstName: ' Jordan ', lastName: 'Lee' }, name)).toBe('Jordan Lee');
+    expect(subjectOf('offboard', { employeeName: 'Sam  Smith' }, name)).toBe('Sam Smith');
+    expect(subjectOf('purchase', { licences: [{ licenceId: A, quantity: 3 }] }, name)).toBe('Microsoft 365 × 3');
+    expect(subjectOf('purchase', { newProducts: 'Visio Plan 2 x2\nProject' }, name)).toBe('Visio Plan 2 x2');
+    expect(subjectOf('change', {}, name)).toBe('Access change');
+  });
+
+  it('turns answers into readable text', () => {
+    const field = (id: string): FormField => FORMS.onboard.sections.flatMap((s) => s.fields).find((f) => f.id === id) as FormField;
+    expect(answerText(field('startDate'), '2027-01-11', name)).toBe('11/01/2027');
+    expect(answerText(field('employmentType'), 'full_time', name)).toBe('Full time');
+    expect(answerText(field('peripherals'), ['monitor', 'dock'], name)).toBe('Monitor, Docking station');
+    expect(answerText(field('licences'), [{ licenceId: A, quantity: 1 }], name)).toBe('Microsoft 365');
+    expect(answerText(field('vpn'), true, name)).toBe('Yes');
+    expect(answerText(field('notes'), '', name)).toBe('—');
   });
 });

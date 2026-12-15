@@ -1,57 +1,57 @@
-// Pieces used by more than one request screen.
+// Pieces used on more than one page.
 import { Link } from 'react-router';
-import { KIND_LABEL, STATE_LABEL, TICKET_LABEL, formatLocal } from '../lib/format.ts';
-import { Badge, DataTable, StateBadge, type Column } from '../ui/index.tsx';
+import { FORMS } from '@shared/catalog.ts';
+import type { RequestKind } from '@shared/forms.ts';
+import type { Licence } from '../forms/FormRenderer.tsx';
+import { EMAIL_STATUS, formatDateTime } from '../lib/format.ts';
+import { Badge, DataTable } from '../ui/index.tsx';
 
-export interface RequestRow {
+export interface RequestItem {
   id: string;
   reference: string;
-  kind: string;
-  state: string;
-  urgent: boolean;
-  immediate: boolean;
-  revision: number;
-  version: number;
-  subjectLabel: string | null;
-  effectiveLocal: string | null;
-  effectiveAt: string | null;
-  timeZone: string | null;
-  utcOffset: string | null;
-  submittedAt: string | null;
-  awaitingMe: boolean;
-  createdByMe: boolean;
-  assignedToMe: boolean;
-  cancelRequested: boolean;
-  deliveryProblem: boolean;
-  awaitingProcurement: boolean;
-  awaitingIdentity: boolean | null;
-  acknowledgedAt: string | null;
-  ticketState: string | null;
-  ticketRef: string | null;
+  kind: RequestKind;
+  subject: string;
+  companyId: string;
+  companyName: string;
+  requestedBy: string;
+  createdAt: string;
+  emailStatus: 'pending' | 'sent' | 'failed';
 }
 
-export function RequestFlags({ row }: { row: RequestRow }) {
+export function EmailBadge({ status }: { status: string }) {
+  const info = EMAIL_STATUS[status] ?? { label: status, tone: 'warning' as const };
+  return <Badge tone={info.tone}>{info.label}</Badge>;
+}
+
+export function RequestTable({ rows, caption, empty, showCompany }: { rows: RequestItem[]; caption: string; empty?: string; showCompany?: boolean }) {
   return (
-    <span className="row">
-      <StateBadge state={row.state} label={STATE_LABEL[row.state]} />
-      {row.urgent ? <Badge tone="danger">Urgent</Badge> : null}
-      {row.awaitingMe ? <Badge tone="warning">Needs you</Badge> : null}
-      {row.cancelRequested ? <Badge tone="warning">Cancellation requested</Badge> : null}
-      {row.awaitingProcurement ? <Badge tone="warning">Waiting for licences</Badge> : null}
-      {row.awaitingIdentity ? <Badge tone="warning">Person not yet identified</Badge> : null}
-      {row.deliveryProblem ? <Badge tone="danger">Helpdesk delivery problem</Badge> : null}
-    </span>
+    <DataTable
+      caption={caption} rows={rows} rowKey={(row) => row.id} empty={empty ?? 'No requests yet.'}
+      attention={(row) => row.emailStatus === 'failed'}
+      columns={[
+        { key: 'ref', header: 'Reference', render: (row) => <Link to={`/requests/${row.id}`}>{row.reference}</Link> },
+        { key: 'kind', header: 'Type', render: (row) => FORMS[row.kind]?.title ?? row.kind },
+        { key: 'subject', header: 'For', render: (row) => row.subject },
+        ...(showCompany ? [{ key: 'company', header: 'Company', render: (row: RequestItem) => row.companyName }] : []),
+        { key: 'by', header: 'Raised by', render: (row) => row.requestedBy },
+        { key: 'at', header: 'Submitted', render: (row) => formatDateTime(row.createdAt) },
+        { key: 'email', header: 'Helpdesk', render: (row) => <EmailBadge status={row.emailStatus} /> },
+      ]}
+    />
   );
 }
 
-export function RequestTable({ rows, caption, empty }: { rows: RequestRow[]; caption: string; empty?: string }) {
-  const columns: Column<RequestRow>[] = [
-    { key: 'ref', header: 'Reference', render: (row) => <Link to={`/requests/${row.id}`} className="nowrap">{row.reference}</Link> },
-    { key: 'kind', header: 'Type', render: (row) => KIND_LABEL[row.kind] ?? row.kind },
-    { key: 'subject', header: 'Person or item', render: (row) => row.subjectLabel ?? '—' },
-    { key: 'state', header: 'Status', render: (row) => <RequestFlags row={row} /> },
-    { key: 'when', header: 'Effective', render: (row) => (row.immediate ? 'Immediately' : formatLocal(row.effectiveLocal)) },
-    { key: 'ticket', header: 'Helpdesk', render: (row) => (row.ticketRef ? row.ticketRef : TICKET_LABEL[row.ticketState ?? 'none'] ?? '—') },
-  ];
-  return <DataTable caption={caption} columns={columns} rows={rows} rowKey={(row) => row.id} empty={empty} attention={(row) => row.awaitingMe || row.urgent} />;
+export function LicenceTable({ rows, caption }: { rows: Licence[]; caption: string }) {
+  return (
+    <DataTable
+      caption={caption} rows={rows} rowKey={(row) => row.id} empty="IC Technology has not set up any licences for this company yet."
+      attention={(row) => row.free <= 0}
+      columns={[
+        { key: 'name', header: 'Licence', render: (row) => row.name },
+        { key: 'used', header: 'In use', numeric: true, render: (row) => row.used },
+        { key: 'total', header: 'Total', numeric: true, render: (row) => row.total },
+        { key: 'free', header: 'Free', numeric: true, render: (row) => (row.free > 0 ? row.free : <Badge tone="danger">None free</Badge>) },
+      ]}
+    />
+  );
 }

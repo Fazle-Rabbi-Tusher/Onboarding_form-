@@ -10,12 +10,9 @@
     "shared",
     "scripts",
     "tests/unit",
-    "tests/db",
     "tests/integration",
     "tests/helpers",
-    "tests/fixtures",
     "tests/e2e",
-    "supabase/functions/_shared",
     "vite.config.ts",
     "vitest.config.ts",
     "playwright.config.ts"

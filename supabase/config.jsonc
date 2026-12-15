@@ -1,21 +1,18 @@
 {
   "$schema": "https://supabase.com/schemas/config/v1.json",
   // IC Technology client portal: LOCAL development stack only.
-  // Hosted (staging / production) projects are configured through the dashboard or
-  // `supabase config push` after review. See docs/operations/setup.md.
-  // Local keys printed by `supabase status` are well-known demo values, never real secrets.
+  // Locally, Supabase provides two things: Postgres and a mail catcher. The portal's own API
+  // (netlify/gateway) does sign-in and everything else, so Auth, Storage and the REST API's
+  // tables are not used. Local keys are well-known demo values, never real secrets.
   "project_id": "ict-portal",
 
   "api": {
     "enabled": true,
     "port": 54321,
-    // Only the allowlisted `api` schema of guarded functions is exposed. Tenant tables live in
-    // `portal`, identity and session state in `portal_private`; neither is ever listed here.
-    "schemas": ["api"],
+    // The portal's tables live in the `portal` schema, which is never exposed here.
+    "schemas": ["public"],
     "extra_search_path": [],
-    // Hard ceiling. Every list endpoint also applies its own bounded page size.
     "max_rows": 200,
-    // Nothing created by a migration is reachable without an explicit GRANT.
     "auto_expose_new_tables": false,
     "tls": {
       "enabled": false
@@ -44,12 +41,10 @@
     }
   },
 
-  // Realtime is not used by the portal. Keeping it off removes an API surface for these tables.
   "realtime": {
     "enabled": false
   },
 
-  // Studio is off by default to keep the local stack small. Turn it on locally if you want the UI.
   "studio": {
     "enabled": false,
     "port": 54323,
@@ -57,6 +52,7 @@
   },
 
   // Local mail catcher (Mailpit). Nothing leaves the machine. View mail at http://127.0.0.1:54324
+  // Sign-in codes and the emails meant for the helpdesk both arrive here.
   "local_smtp": {
     "enabled": true,
     "port": 54324,
@@ -66,158 +62,17 @@
   },
 
   "storage": {
-    "enabled": true,
-    // Proposed 3 MiB per attachment. The gateway enforces the lower of this and its own limit.
-    "file_size_limit": "3MiB",
-    "buckets": {
-      "client-files": {
-        "public": false,
-        "file_size_limit": "3MiB",
-        "allowed_mime_types": ["application/pdf", "image/png", "image/jpeg"]
-      }
-    },
-    "s3_protocol": {
-      "enabled": false
-    },
-    "analytics": {
-      "enabled": false,
-      "max_namespaces": 5,
-      "max_tables": 10,
-      "max_catalogs": 2
-    },
-    "vector": {
-      "enabled": false,
-      "max_buckets": 10,
-      "max_indexes": 5
-    }
+    "enabled": false
   },
 
   "auth": {
-    "enabled": true,
-    // The single approved browser origin (local HTTPS gateway).
+    "enabled": false,
     "site_url": "https://localhost:8443",
-    "additional_redirect_urls": [],
-    // Short access tokens. The gateway refreshes server-side under a per-session lease.
-    "jwt_expiry": 900,
-    "enable_refresh_token_rotation": true,
-    "refresh_token_reuse_interval": 10,
-    // Invite-only: no public sign-up. Users are created by the portal when an invitation is issued.
-    "enable_signup": false,
-    "enable_anonymous_sign_ins": false,
-    "enable_manual_linking": false,
-    "minimum_password_length": 16,
-    "password_requirements": "lower_upper_letters_digits_symbols",
-
-    "rate_limit": {
-      // LOCAL values are high so the automated suites can run. Production values are set per
-      // docs/operations/setup.md; the portal's own persistent limits always apply as well.
-      "email_sent": 10000,
-      "sms_sent": 0,
-      "anonymous_users": 0,
-      "token_refresh": 10000,
-      "sign_in_sign_ups": 10000,
-      "token_verifications": 10000,
-      "web3": 0
-    },
-
-    "email": {
-      "enabled": true,
-      "double_confirm_changes": true,
-      "enable_confirmations": true,
-      "secure_password_change": true,
-      // Provider-side resend floor. The portal also enforces a 60 second delay per challenge.
-      "max_frequency": "5s",
-      "otp_length": 6,
-      // 10 minute code lifetime.
-      "otp_expiry": 600,
-      "template": {
-        "magic_link": {
-          "subject": "Your IC Technology portal sign-in code",
-          "content_path": "./supabase/templates/otp.html"
-        },
-        "confirmation": {
-          "subject": "Your IC Technology portal sign-in code",
-          "content_path": "./supabase/templates/otp.html"
-        },
-        "recovery": {
-          "subject": "Your IC Technology portal sign-in code",
-          "content_path": "./supabase/templates/otp.html"
-        },
-        "invite": {
-          "subject": "Your IC Technology portal sign-in code",
-          "content_path": "./supabase/templates/otp.html"
-        },
-        "email_change": {
-          "subject": "Your IC Technology portal verification code",
-          "content_path": "./supabase/templates/otp.html"
-        },
-        "reauthentication": {
-          "subject": "Your IC Technology portal verification code",
-          "content_path": "./supabase/templates/otp.html"
-        }
-      }
-    },
-
-    "sms": {
-      "enabled": false,
-      "enable_confirmations": false,
-      "template": "Your code is {{ .Code }}",
-      "max_frequency": "60s"
-    },
-
-    // Provider-side ceiling as defence in depth. The portal enforces a 15 minute idle limit and an
-    // 8 hour absolute limit on its own server-side session record for every operation.
-    "sessions": {
-      "timebox": "8h",
-      "inactivity_timeout": "45m"
-    },
-
-    "mfa": {
-      "max_enrolled_factors": 3,
-      "totp": {
-        "enroll_enabled": true,
-        "verify_enabled": true
-      },
-      "phone": {
-        "enroll_enabled": false,
-        "verify_enabled": false,
-        "otp_length": 6,
-        "template": "Your code is {{ .Code }}",
-        "max_frequency": "60s"
-      }
-    },
-
-    // Optional Microsoft work login stays disabled until it is verified (see docs/decisions.md).
-    "external": {
-      "azure": {
-        "enabled": false,
-        "client_id": "",
-        "secret": "env(SUPABASE_AUTH_EXTERNAL_AZURE_SECRET)",
-        "redirect_uri": "",
-        "url": "",
-        "skip_nonce_check": false,
-        "email_optional": false
-      }
-    },
-
-    "web3": {
-      "solana": {
-        "enabled": false
-      }
-    },
-
-    "oauth_server": {
-      "enabled": false,
-      "authorization_url_path": "/oauth/consent",
-      "allow_dynamic_registration": false
-    }
+    "enable_signup": false
   },
 
   "edge_runtime": {
-    "enabled": true,
-    "policy": "per_worker",
-    "inspector_port": 8083,
-    "deno_version": 2
+    "enabled": false
   },
 
   "analytics": {

@@ -40,7 +40,7 @@ jobs:
       - run: npm run audit:deps
 
   database:
-    name: Database and integration tests (local Supabase)
+    name: Integration tests (local database and mail catcher)
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -57,7 +57,6 @@ jobs:
       - run: npm ci
       - run: npm run local:start
       - run: npm run db:reset:local
-      - run: npm run test:db
       - run: npm run test:integration
       - name: Stop the local stack
         if: always()
@@ -81,7 +80,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      # The browser journeys sign in against the local identity service, so the stack is needed.
+      # The browser journeys sign in with codes from the local mail catcher, so the stack is needed.
       - run: npm run local:start
       - run: npm run db:reset:local
       - run: npm run test:e2e

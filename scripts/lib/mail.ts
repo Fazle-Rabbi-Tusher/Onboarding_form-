@@ -4,33 +4,62 @@ interface Summary {
   ID: string;
   Created: string;
   Subject: string;
+  To?: Array<{ Address: string }>;
 }
 
-async function search(mailUrl: string, address: string): Promise<Summary[]> {
-  const response = await fetch(`${mailUrl}/api/v1/search?query=${encodeURIComponent(`to:${address}`)}`);
+export interface LocalMail {
+  id: string;
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  cc: string[];
+  replyTo: string[];
+  created: Date;
+}
+
+async function summaries(mailUrl: string, path: string): Promise<Summary[]> {
+  const response = await fetch(`${mailUrl}${path}`);
   if (!response.ok) throw new Error('The local mail catcher is not reachable.');
   const body = (await response.json()) as { messages?: Summary[] };
   return body.messages ?? [];
 }
 
-export interface LocalMail {
-  subject: string;
-  text: string;
-  created: Date;
+async function full(mailUrl: string, summary: Summary): Promise<LocalMail | null> {
+  const response = await fetch(`${mailUrl}/api/v1/message/${summary.ID}`);
+  if (!response.ok) return null;
+  const body = (await response.json()) as { Text?: string; HTML?: string; Cc?: Array<{ Address: string }>; ReplyTo?: Array<{ Address: string }> };
+  return {
+    id: summary.ID,
+    to: (summary.To ?? []).map((item) => item.Address).join(', '),
+    subject: summary.Subject,
+    text: body.Text ?? '',
+    html: body.HTML ?? '',
+    cc: (body.Cc ?? []).map((item) => item.Address),
+    replyTo: (body.ReplyTo ?? []).map((item) => item.Address),
+    created: new Date(summary.Created),
+  };
 }
 
 /** Messages to one address, newest first, optionally only those received after `since`. */
 export async function mailFor(mailUrl: string, address: string, since = 0): Promise<LocalMail[]> {
   const out: LocalMail[] = [];
-  for (const summary of await search(mailUrl, address)) {
-    const created = new Date(summary.Created);
-    if (created.getTime() < since - 250) continue;
-    const response = await fetch(`${mailUrl}/api/v1/message/${summary.ID}`);
-    if (!response.ok) continue;
-    const full = (await response.json()) as { Text?: string };
-    out.push({ subject: summary.Subject, text: full.Text ?? '', created });
+  for (const summary of await summaries(mailUrl, `/api/v1/search?query=${encodeURIComponent(`to:${address}`)}`)) {
+    if (new Date(summary.Created).getTime() < since - 250) continue;
+    const mail = await full(mailUrl, summary);
+    if (mail) out.push(mail);
   }
   return out.sort((a, b) => b.created.getTime() - a.created.getTime());
+}
+
+/** The newest messages of all. */
+export async function recentMail(mailUrl: string, limit: number): Promise<LocalMail[]> {
+  const out: LocalMail[] = [];
+  for (const summary of await summaries(mailUrl, `/api/v1/messages?limit=${limit}`)) {
+    const mail = await full(mailUrl, summary);
+    if (mail) out.push(mail);
+  }
+  return out;
 }
 
 /** Waits for the newest six-digit sign-in code sent to an address. */
@@ -38,37 +67,21 @@ export async function latestCode(mailUrl: string, address: string, since: number
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     for (const mail of await mailFor(mailUrl, address, since)) {
-      const match = /\b(\d{6})\b/.exec(mail.text);
+      const match = /sign-in code/i.test(mail.subject) ? /\b(\d{6})\b/.exec(mail.text) : null;
       if (match?.[1]) return match[1];
     }
     if (Date.now() > deadline) throw new Error('No sign-in code arrived in the local mail catcher.');
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise((resolve) => setTimeout(resolve, 200));
   }
 }
 
-/** Waits for a message whose text matches, and returns the first capture group. */
-export async function waitForMail(mailUrl: string, address: string, pattern: RegExp, since: number, timeoutMs = 15_000): Promise<string> {
+/** Waits for a message to an address whose subject matches. */
+export async function waitForMail(mailUrl: string, address: string, subject: RegExp, since: number, timeoutMs = 15_000): Promise<LocalMail> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    for (const mail of await mailFor(mailUrl, address, since)) {
-      const match = pattern.exec(mail.text);
-      if (match) return match[1] ?? match[0];
-    }
+    const found = (await mailFor(mailUrl, address, since)).find((mail) => subject.test(mail.subject));
+    if (found) return found;
     if (Date.now() > deadline) throw new Error('The expected message did not arrive in the local mail catcher.');
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise((resolve) => setTimeout(resolve, 200));
   }
-}
-
-/**
- * The local identity service sends at most one code to an address every few seconds. Helpers
- * that ask for codes in quick succession wait for that window instead of reading a stale code.
- */
-const lastSend = new Map<string, number>();
-export async function awaitSendWindow(address: string, windowMs = 5_300): Promise<number> {
-  const previous = lastSend.get(address) ?? 0;
-  const wait = previous + windowMs - Date.now();
-  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-  const now = Date.now();
-  lastSend.set(address, now);
-  return now;
 }

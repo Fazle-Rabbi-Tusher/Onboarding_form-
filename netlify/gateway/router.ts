@@ -1,43 +1,30 @@
-// Route table types and matching. Routes are declared once and drive request handling,
-// input validation and the generated OpenAPI description.
+// Route table types and matching.
 import type { z } from 'zod';
 import type { GatewayConfig } from './config.ts';
+import type { Db } from './db.ts';
 import type { Reply } from './http.ts';
-import type { Live } from './session.ts';
+import type { Me, Session } from './identity.ts';
 
 export type Access =
-  /** No session needed. */
+  /** No sign-in needed. */
   | 'public'
-  /** A session in any stage (email code sent, code verified or active). */
-  | 'session'
-  /** A fully signed-in session: email code and approved authenticator. */
-  | 'active';
-
-export interface RawBody {
-  types: readonly string[];
-  maxBytes: number;
-}
+  /** Anyone signed in: client company people and IC Technology staff. */
+  | 'user'
+  /** IC Technology staff only. */
+  | 'staff';
 
 export interface RouteContext<B = unknown, Q = unknown> {
   config: GatewayConfig;
+  db: Db;
   request: Request;
   params: Record<string, string>;
   query: Q;
   body: B;
-  raw: Uint8Array;
-  /** Idempotency-Key header, present on routes that declare `idempotent`. */
-  key: string;
   correlationId: string;
   clientIp: string;
-  live: Live | null;
-  /**
-   * The company context this browser tab believes is current. It is an assertion, not
-   * authority: the database compares it with the session and refuses a stale tab.
-   */
-  ctx: { companyId: string | null; contextVersion: string | null };
-  rpc<T = unknown>(fn: string, args?: Record<string, unknown>): Promise<T>;
-  proof(action: string, objectId: string | null, revision: number | null, content: unknown): Promise<string>;
-  defer(work: Promise<unknown>): void;
+  session: Session | null;
+  /** Present on every route except public ones. */
+  me: Me;
 }
 
 export class Out {
@@ -50,15 +37,9 @@ export class Out {
 export interface Route {
   method: 'GET' | 'POST';
   path: string;
-  summary: string;
-  tag: string;
   access: Access;
   body?: z.ZodType;
   query?: z.ZodType;
-  raw?: RawBody;
-  idempotent?: boolean;
-  /** Skip the per-request idle-timer touch (used by passive polling). */
-  passive?: boolean;
   // Each route narrows the body and query types itself, after validation.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   handler(c: RouteContext<any, any>): Promise<unknown>;

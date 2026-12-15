@@ -1,5 +1,6 @@
-// Local development plumbing: the Supabase CLI, generated local-only secrets, and the guard
-// that keeps every destructive or seeding command pointed at this machine.
+// Local development plumbing: the Supabase CLI (Postgres and the mail catcher), generated
+// local-only secrets, and the guard that keeps every destructive or seeding command pointed
+// at this machine.
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -10,13 +11,10 @@ import pg from 'pg';
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const LOCAL_DIR = join(ROOT, '.local');
 export const ENV_FILE = join(LOCAL_DIR, 'env.json');
-export const IDENTITY_FILE = join(LOCAL_DIR, 'identities.json');
 export const LOCAL_ORIGIN = 'https://localhost:8443';
-export const LOCAL_API = 'http://127.0.0.1:54321';
 export const LOCAL_MAIL = 'http://127.0.0.1:54324';
 /** The local stack's well-known demo password. It opens nothing outside this machine. */
 export const LOCAL_ADMIN_DB = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
-export const LOCAL_SUPERUSER_DB = 'postgresql://supabase_admin:postgres@127.0.0.1:54322/postgres';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
@@ -71,10 +69,7 @@ export function supabaseCli(args: string[], inherit = false): Promise<CliResult>
 }
 
 export interface StackStatus {
-  apiUrl: string;
   dbUrl: string;
-  publishableKey: string;
-  secretKey: string;
   mailUrl: string;
 }
 
@@ -90,25 +85,17 @@ export async function stackStatus(): Promise<StackStatus | null> {
   } catch {
     return null;
   }
-  const apiUrl = parsed.API_URL;
   const dbUrl = parsed.DB_URL;
-  const publishableKey = parsed.PUBLISHABLE_KEY ?? parsed.ANON_KEY;
-  const secretKey = parsed.SECRET_KEY ?? parsed.SERVICE_ROLE_KEY;
-  if (!apiUrl || !dbUrl || !publishableKey || !secretKey) return null;
-  assertLocal(apiUrl, 'The Supabase API URL');
+  if (!dbUrl) return null;
   assertLocal(dbUrl, 'The Supabase database URL');
-  return { apiUrl, dbUrl, publishableKey, secretKey, mailUrl: parsed.MAILPIT_URL ?? parsed.INBUCKET_URL ?? LOCAL_MAIL };
+  return { dbUrl, mailUrl: parsed.MAILPIT_URL ?? parsed.INBUCKET_URL ?? LOCAL_MAIL };
 }
 
 export type LocalEnv = Record<string, string>;
 
-function fresh(bytes: number): string {
-  return randomBytes(bytes).toString('base64');
-}
-
 /**
- * Creates (once) the secrets this machine uses for local development and gives the two
- * restricted login roles a local password. Everything is random, stays in the git-ignored
+ * Creates (once) the secrets this machine uses for local development and gives the API's
+ * restricted login role a local password. Everything is random, stays in the git-ignored
  * `.local` directory and is meaningless anywhere else.
  */
 export async function ensureLocalEnv(status: StackStatus): Promise<LocalEnv> {
@@ -121,42 +108,28 @@ export async function ensureLocalEnv(status: StackStatus): Promise<LocalEnv> {
       stored = {};
     }
   }
-  const gatewayPassword = stored.LOCAL_GATEWAY_DB_PASSWORD ?? randomBytes(24).toString('hex');
-  const workerPassword = stored.LOCAL_WORKER_DB_PASSWORD ?? randomBytes(24).toString('hex');
+  const password = stored.LOCAL_APP_DB_PASSWORD ?? randomBytes(24).toString('hex');
   const db = new URL(status.dbUrl);
-  const roleUrl = (role: string, password: string): string =>
-    `postgresql://${role}:${password}@${db.hostname}:${db.port || '5432'}${db.pathname}`;
-
   const env: LocalEnv = {
     PORTAL_ENV: 'local',
     PORTAL_ORIGIN: LOCAL_ORIGIN,
-    PORTAL_PUBLIC_URL: LOCAL_ORIGIN,
-    PORTAL_AUTH_FLOOR_MS: stored.PORTAL_AUTH_FLOOR_MS ?? '150',
-    PORTAL_OUTBOUND_MODE: 'mock',
-    SUPABASE_URL: status.apiUrl,
-    SUPABASE_ANON_KEY: status.publishableKey,
-    SUPABASE_SERVICE_ROLE_KEY: status.secretKey,
-    GATEWAY_DATABASE_URL: roleUrl('portal_gateway', gatewayPassword),
-    WORKER_DATABASE_URL: roleUrl('portal_worker', workerPassword),
-    SESSION_TOKEN_KEYS: stored.SESSION_TOKEN_KEYS ?? `k1:${fresh(32)}`,
-    SESSION_TOKEN_KEY_ACTIVE: stored.SESSION_TOKEN_KEY_ACTIVE ?? 'k1',
-    CSRF_KEY: stored.CSRF_KEY ?? fresh(32),
-    THROTTLE_PEPPER: stored.THROTTLE_PEPPER ?? fresh(32),
-    WORKER_SHARED_SECRET: stored.WORKER_SHARED_SECRET ?? randomBytes(32).toString('hex'),
+    DATABASE_URL: `postgresql://portal_app:${password}@${db.hostname}:${db.port || '5432'}${db.pathname}`,
+    PORTAL_SECRET: stored.PORTAL_SECRET ?? randomBytes(32).toString('base64'),
     SMTP_URL: 'smtp://127.0.0.1:54325',
-    MAIL_FROM: 'portal@ictechnology.example',
-    PORTAL_SCANNER: stored.PORTAL_SCANNER ?? 'mock',
-    LOCAL_GATEWAY_DB_PASSWORD: gatewayPassword,
-    LOCAL_WORKER_DB_PASSWORD: workerPassword,
+    MAIL_FROM: 'IC Technology Portal <portal@ictechnology.com.au>',
+    HELPDESK_EMAIL: 'helpdesk@ictechnology.com.au',
+    STAFF_DOMAINS: 'ictechnology.com.au',
+    LOCAL_APP_DB_PASSWORD: password,
   };
 
   assertLocal(status.dbUrl, 'The database');
   const client = new pg.Client({ connectionString: status.dbUrl });
   await client.connect();
   try {
+    const role = await client.query("select 1 from pg_roles where rolname = 'portal_app'");
+    // The role exists once the migrations have run (npm run db:reset:local).
     // Passwords are hex, so they are safe to place in the statement.
-    await client.query(`alter role portal_gateway with login password '${gatewayPassword}'`);
-    await client.query(`alter role portal_worker with login password '${workerPassword}'`);
+    if (role.rowCount) await client.query(`alter role portal_app with login password '${password}'`);
   } finally {
     await client.end();
   }
@@ -166,12 +139,11 @@ export async function ensureLocalEnv(status: StackStatus): Promise<LocalEnv> {
 
 /** The environment written by `npm run local:start`. */
 export function loadLocalEnv(): LocalEnv {
-  if (!existsSync(ENV_FILE)) {
-    throw new Error('Local environment not initialised. Run `npm run local:start` first.');
-  }
+  if (!existsSync(ENV_FILE)) throw new Error('Local environment not initialised. Run `npm run local:start` first.');
   const env = JSON.parse(readFileSync(ENV_FILE, 'utf8')) as LocalEnv;
-  assertLocal(env.SUPABASE_URL ?? '', 'SUPABASE_URL');
-  assertLocal(env.GATEWAY_DATABASE_URL ?? '', 'GATEWAY_DATABASE_URL');
+  if (!env.DATABASE_URL || !env.PORTAL_SECRET) throw new Error('The local environment is from an older version. Run `npm run local:start` again.');
+  assertLocal(env.DATABASE_URL, 'DATABASE_URL');
+  assertLocal(env.SMTP_URL ?? '', 'SMTP_URL');
   return env;
 }
 
@@ -180,4 +152,5 @@ export function fail(message: string): never {
   process.exit(1);
 }
 
-export const STACK_EXCLUDES = 'imgproxy,supavisor,postgres-meta,studio,realtime,logflare,vector';
+/** Only Postgres and the mail catcher are needed. */
+export const STACK_EXCLUDES = 'gotrue,realtime,storage-api,imgproxy,kong,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor';

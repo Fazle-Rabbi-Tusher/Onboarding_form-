@@ -1,260 +1,113 @@
-// Sign-in: email one-time code, then authenticator code. Invite-only: the provider never
-// creates a user from a sign-in attempt, and every answer is the same whether or not the
-// address is known.
+// Sign-in with an emailed code. Only addresses on a company's domains or a staff domain can
+// receive one.
 import { z } from 'zod';
-import type { GatewayConfig } from '../config.ts';
-import { csrfTokenFor, digestOf, throttleKey } from '../crypto.ts';
-import { HttpError, clearedCookie, log, sleep, unauthenticated } from '../http.ts';
-import { Out, defineRoute, type Route, type RouteContext } from '../router.ts';
-import { accessToken, rotation, seal, type Live } from '../session.ts';
-import { storeCall } from '../store.ts';
-import {
-  enrolTotp, providerLogout, removeOwnFactor, sendEmailCode, verifyEmailCode, verifyTotp,
-} from '../upstream.ts';
+import { codeHash, clientHash, csrfTokenFor, digestOf, newCode, newHandle, safeEqual } from '../crypto.ts';
+import { signInCodeEmail } from '../emails.ts';
+import { HttpError, clearedCookie, log, sessionCookie } from '../http.ts';
+import { SESSION_ABSOLUTE_MS, resolve } from '../identity.ts';
+import { sendMail } from '../mail.ts';
+import { Out, defineRoute, type RouteContext } from '../router.ts';
 
-const email = z.string().trim().min(3).max(254);
-const code6 = z.string().regex(/^[0-9]{6}$/);
+export const CODE_TTL_MS = 10 * 60_000;
+/** Codes per address, and per client address, in any 15 minutes. */
+export const CODES_PER_EMAIL = 5;
+export const CODES_PER_CLIENT = 30;
+/** Wrong guesses allowed against one code before it stops working. */
+export const CODE_ATTEMPTS = 5;
 
-interface Throttle {
-  allowed: boolean;
-  retry_after: number;
-}
+const email = z.string().trim().toLowerCase().max(254).regex(/^[^\s@]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,24}$/);
 
-async function throttle(config: GatewayConfig, scope: string, value: string, windowSeconds: number, limit: number, blockSeconds: number): Promise<void> {
-  const result = await storeCall<Throttle>(config, 'throttle_hit', [scope, throttleKey(config, scope, value), windowSeconds, limit, blockSeconds]);
-  if (!result.allowed) {
-    throw new HttpError(429, 'throttled', null, { 'Retry-After': String(Math.max(1, Math.min(3600, Math.ceil(result.retry_after ?? 60)))) });
-  }
-}
-
-function clientLabel(request: Request): string {
-  const agent = request.headers.get('user-agent') ?? '';
-  const browser = /Edg\//.test(agent) ? 'Edge' : /Firefox\//.test(agent) ? 'Firefox' : /Chrome\//.test(agent) ? 'Chrome' : /Safari\//.test(agent) ? 'Safari' : 'Browser';
-  const system = /Windows/.test(agent) ? 'Windows' : /Android/.test(agent) ? 'Android' : /iPhone|iPad/.test(agent) ? 'iOS' : /Mac OS X/.test(agent) ? 'macOS' : /Linux/.test(agent) ? 'Linux' : 'device';
-  return `${browser} on ${system}`;
-}
-
-function need(c: RouteContext): Live {
-  if (!c.live) throw unauthenticated();
-  return c.live;
-}
-
-/** What the browser needs to know about where sign-in stands. Nothing about any company. */
-function stateBody(config: GatewayConfig, handle: string, next: string): Record<string, unknown> {
-  return { next, csrf: csrfTokenFor(config, handle) };
-}
-
-export const authRoutes: Route[] = [
+export const authRoutes = [
   defineRoute('GET', '/session', {
-    summary: 'Where sign-in stands for this browser, and the request-forgery token.',
-    tag: 'Sign-in',
     access: 'public',
-    passive: true,
-    async handler(c) {
-      if (!c.live) return { next: 'none', csrf: null };
-      return stateBody(c.config, c.live.handle, c.live.row.next_step);
+    async handler(c: RouteContext) {
+      if (!c.session) return { signedIn: false, csrf: null, me: null };
+      const me = await resolve(c.config, c.db, c.session.email);
+      if (!me) {
+        // The person's domain was removed since they signed in: end the session.
+        await c.db.query('delete from portal.sessions where handle_digest = $1', [digestOf(c.session.handle)]);
+        return new Out({ body: { signedIn: false, csrf: null, me: null }, cookie: clearedCookie() });
+      }
+      return { signedIn: true, csrf: csrfTokenFor(c.config, c.session.handle), me };
     },
   }),
 
   defineRoute('POST', '/auth/code', {
-    summary: 'Ask for an email sign-in code. The answer is the same for any address.',
-    tag: 'Sign-in',
     access: 'public',
     body: z.strictObject({ email }),
     async handler(c: RouteContext<{ email: string }>) {
-      const started = Date.now();
-      const address = c.body.email.toLowerCase();
-      await throttle(c.config, 'code_ip', c.clientIp, 600, 30, 600);
-      await throttle(c.config, 'code_email', address, 900, 8, 900);
-
-      const source = throttleKey(c.config, 'source', c.clientIp);
-      const label = clientLabel(c.request);
-      let handle = c.live?.row.stage === 'challenge' && c.live.row.email === address ? c.live.handle : null;
-      let cookie: string | undefined;
-      let begun: { send: boolean } | null = null;
-      if (handle) {
-        begun = await storeCall<{ send: boolean }>(c.config, 'challenge_begin', [digestOf(handle), address, label, source]).catch(() => null);
+      const address = c.body.email;
+      if (!(await resolve(c.config, c.db, address))) {
+        throw new HttpError(422, 'domain_not_allowed', [{ field: 'email', code: 'domain_not_allowed' }]);
       }
-      if (!begun) {
-        const next = rotation();
-        handle = next.handle;
-        cookie = next.cookie;
-        begun = await storeCall<{ send: boolean }>(c.config, 'challenge_begin', [next.digest, address, label, source]);
+      const client = clientHash(c.config, c.clientIp);
+      const [counts] = await c.db.query<{ by_email: string; by_client: string }>(
+        `select count(*) filter (where email = $1) as by_email,
+                count(*) filter (where client_hash = $2) as by_client
+           from portal.sign_in_codes
+          where created_at > now() - interval '15 minutes'
+            and (email = $1 or client_hash = $2)`,
+        [address, client],
+      );
+      if (Number(counts?.by_email ?? 0) >= CODES_PER_EMAIL || Number(counts?.by_client ?? 0) >= CODES_PER_CLIENT) {
+        throw new HttpError(429, 'rate_limited', [], { 'Retry-After': '900' });
       }
-      if (begun.send) {
-        // Sent after the response is on its way, so a known address is not slower to answer.
-        c.defer(sendEmailCode(c.config, address).then((ok) => {
-          if (!ok) log('warn', 'auth.code_not_sent', { correlationId: c.correlationId });
-        }));
+      const code = newCode();
+      const [row] = await c.db.query<{ id: string }>(
+        `insert into portal.sign_in_codes (email, code_hash, client_hash, expires_at)
+         values ($1, $2, $3, now() + make_interval(secs => $4)) returning id`,
+        [address, codeHash(c.config, address, code), client, CODE_TTL_MS / 1000],
+      );
+      try {
+        await sendMail(c.config, signInCodeEmail(address, code));
+      } catch {
+        await c.db.query('delete from portal.sign_in_codes where id = $1', [row?.id]);
+        log('error', 'mail.sign_in_failed', { correlationId: c.correlationId });
+        throw new HttpError(503, 'email_failed');
       }
-      const wait = c.config.authFloorMs - (Date.now() - started);
-      if (wait > 0) await sleep(wait);
-      return new Out({ body: stateBody(c.config, handle as string, 'code'), ...(cookie ? { cookie } : {}) });
+      return { sent: true };
     },
   }),
 
   defineRoute('POST', '/auth/verify', {
-    summary: 'Check the emailed code. On success the session moves to the authenticator step.',
-    tag: 'Sign-in',
-    access: 'session',
-    body: z.strictObject({ code: code6 }),
-    async handler(c: RouteContext<{ code: string }>) {
-      const started = Date.now();
-      const live = need(c);
-      const floor = async (): Promise<void> => {
-        const wait = c.config.authFloorMs - (Date.now() - started);
-        if (wait > 0) await sleep(wait);
-      };
-      await throttle(c.config, 'verify_ip', c.clientIp, 600, 60, 600);
-      const state = await storeCall<{ email: string | null; locked: boolean } | null>(c.config, 'challenge_state', [live.digest]);
-      if (!state || state.locked || !state.email) {
-        await floor();
-        throw new HttpError(401, 'invalid_code');
+    access: 'public',
+    body: z.strictObject({ email, code: z.string().trim().regex(/^\d{6}$/) }),
+    async handler(c: RouteContext<{ email: string; code: string }>) {
+      const address = c.body.email;
+      // Only the newest code for the address counts; asking for a new one retires the old.
+      const [latest] = await c.db.query<{ id: string; code_hash: Buffer; attempts: number; expired: boolean; used: boolean }>(
+        `select id, code_hash, attempts, expires_at <= now() as expired, used_at is not null as used
+           from portal.sign_in_codes where email = $1 order by created_at desc, id desc limit 1`,
+        [address],
+      );
+      if (!latest || latest.used || latest.expired) throw new HttpError(401, 'code_expired');
+      if (latest.attempts >= CODE_ATTEMPTS) throw new HttpError(401, 'too_many_attempts');
+      await c.db.query('update portal.sign_in_codes set attempts = attempts + 1 where id = $1', [latest.id]);
+      if (!safeEqual(latest.code_hash, codeHash(c.config, address, c.body.code))) {
+        throw new HttpError(401, latest.attempts + 1 >= CODE_ATTEMPTS ? 'too_many_attempts' : 'invalid_code');
       }
-      const grant = await verifyEmailCode(c.config, state.email, c.body.code);
-      if (!grant) {
-        await storeCall(c.config, 'challenge_failed', [live.digest, c.correlationId]);
-        await floor();
-        throw new HttpError(401, 'invalid_code');
-      }
-      const next = rotation();
-      const sealed = seal(c.config, grant);
-      const promoted = await storeCall<{ next: string }>(c.config, 'session_promote', [
-        live.digest, next.digest, grant.userId, grant.sessionId, sealed.ciphertext, sealed.version, grant.expiresAt, c.correlationId,
-      ]);
-      await floor();
-      if (promoted.next === 'no_access') {
-        // A valid code for an address with no portal access: nothing to show, nothing to keep.
-        c.defer(providerLogout(c.config, grant.access));
-        return new Out({ body: { next: 'no_access', csrf: null }, cookie: clearedCookie() });
-      }
-      return new Out({ body: stateBody(c.config, next.handle, promoted.next), cookie: next.cookie });
-    },
-  }),
+      const marked = await c.db.query('update portal.sign_in_codes set used_at = now() where id = $1 and used_at is null returning id', [latest.id]);
+      if (marked.length === 0) throw new HttpError(401, 'code_expired');
 
-  defineRoute('POST', '/auth/invitation', {
-    summary: 'Accept an invitation. Only a signed-in POST consumes it; opening the link does not.',
-    tag: 'Sign-in',
-    access: 'session',
-    body: z.strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/) }),
-    async handler(c: RouteContext<{ token: string }>) {
-      const live = need(c);
-      if (live.row.stage === 'challenge') throw unauthenticated();
-      await throttle(c.config, 'invite_session', live.row.session_id, 600, 10, 600);
-      const next = rotation();
-      const result = await storeCall<{ accepted: boolean; next: string; rotated: boolean }>(c.config, 'invitation_accept', [
-        live.digest, next.digest, digestOf(c.body.token), c.correlationId,
-      ]);
-      const handle = result.rotated ? next.handle : live.handle;
-      return new Out({
-        body: { accepted: result.accepted, ...stateBody(c.config, handle, result.next) },
-        ...(result.rotated ? { cookie: next.cookie } : {}),
-      });
-    },
-  }),
-
-  defineRoute('POST', '/auth/factor/enrol', {
-    summary: 'Start authenticator enrolment and return the setup secret once.',
-    tag: 'Sign-in',
-    access: 'session',
-    async handler(c) {
-      const live = need(c);
-      if (live.row.stage !== 'email_verified') throw unauthenticated();
-      const begun = await storeCall<{ allowed: boolean; stale_factor_id: string | null }>(c.config, 'enrol_begin', [live.digest]);
-      if (!begun.allowed) throw new HttpError(409, 'conflict', 'enrolment_not_available');
-      const access = await accessToken(c.config, live);
-      if (begun.stale_factor_id) await removeOwnFactor(c.config, access, begun.stale_factor_id);
-      const enrolment = await enrolTotp(c.config, access, `Portal ${new Date().toISOString().slice(0, 10)}`);
-      await storeCall(c.config, 'enrol_set_pending', [live.digest, enrolment.factorId]);
-      return { secret: enrolment.secret, uri: enrolment.uri, qr: enrolment.qrSvg };
-    },
-  }),
-
-  defineRoute('POST', '/auth/factor/verify', {
-    summary: 'Check an authenticator code: completes enrolment or completes sign-in.',
-    tag: 'Sign-in',
-    access: 'session',
-    body: z.strictObject({ code: code6 }),
-    async handler(c: RouteContext<{ code: string }>) {
-      const live = need(c);
-      if (live.row.stage !== 'email_verified') throw unauthenticated();
-      await throttle(c.config, 'totp_session', live.row.session_id, 600, 12, 600);
-      const access = await accessToken(c.config, live);
-      const step = live.row.next_step;
-
-      if (step === 'enrol') {
-        const factorId = live.row.pending_factor_id;
-        if (!factorId) throw new HttpError(409, 'conflict', 'enrolment_not_started');
-        const grant = await verifyTotp(c.config, access, factorId, c.body.code);
-        if (!grant) {
-          await storeCall(c.config, 'totp_failed', [live.digest, c.correlationId]);
-          throw new HttpError(401, 'invalid_code');
-        }
-        const sealed = seal(c.config, grant);
-        const registered = await storeCall<{ next: string }>(c.config, 'binding_register', [
-          live.digest, sealed.ciphertext, sealed.version, grant.expiresAt, c.correlationId,
-        ]);
-        // Enrolment alone opens nothing: an independent person must approve the binding.
-        return stateBody(c.config, live.handle, registered.next);
-      }
-
-      if (step === 'challenge') {
-        const factorId = await storeCall<string | null>(c.config, 'approved_factor', [live.digest]);
-        if (!factorId) throw unauthenticated();
-        const grant = await verifyTotp(c.config, access, factorId, c.body.code);
-        if (!grant) {
-          await storeCall(c.config, 'totp_failed', [live.digest, c.correlationId]);
-          throw new HttpError(401, 'invalid_code');
-        }
-        const next = rotation();
-        const sealed = seal(c.config, grant);
-        await storeCall(c.config, 'session_activate', [
-          live.digest, next.digest, sealed.ciphertext, sealed.version, grant.expiresAt, c.correlationId,
-        ]);
-        return new Out({ body: stateBody(c.config, next.handle, 'active'), cookie: next.cookie });
-      }
-
-      throw new HttpError(409, 'conflict', 'not_expected');
-    },
-  }),
-
-  defineRoute('POST', '/auth/step-up', {
-    summary: 'Re-check the authenticator before a sensitive action.',
-    tag: 'Sign-in',
-    access: 'active',
-    body: z.strictObject({ code: code6 }),
-    async handler(c: RouteContext<{ code: string }>) {
-      const live = need(c);
-      await throttle(c.config, 'totp_session', live.row.session_id, 600, 12, 600);
-      const factorId = await storeCall<string | null>(c.config, 'approved_factor', [live.digest]);
-      if (!factorId) throw unauthenticated();
-      const grant = await verifyTotp(c.config, await accessToken(c.config, live), factorId, c.body.code);
-      if (!grant) {
-        await storeCall(c.config, 'totp_failed', [live.digest, c.correlationId]);
-        throw new HttpError(401, 'invalid_code');
-      }
-      const next = rotation();
-      const sealed = seal(c.config, grant);
-      const ok = await storeCall<boolean>(c.config, 'session_step_up', [
-        live.digest, next.digest, sealed.ciphertext, sealed.version, grant.expiresAt, c.correlationId,
-      ]);
-      if (!ok) throw unauthenticated();
-      return new Out({ body: stateBody(c.config, next.handle, 'active'), cookie: next.cookie });
+      const me = await resolve(c.config, c.db, address);
+      if (!me) throw new HttpError(422, 'domain_not_allowed', [{ field: 'email', code: 'domain_not_allowed' }]);
+      const handle = newHandle();
+      await c.db.query(
+        `insert into portal.sessions (handle_digest, email, expires_at) values ($1, $2, now() + make_interval(secs => $3))`,
+        [digestOf(handle), address, SESSION_ABSOLUTE_MS / 1000],
+      );
+      // Expired sessions and codes are tidied up as people sign in.
+      await c.db.query(`delete from portal.sessions where expires_at < now() - interval '1 day'`);
+      await c.db.query(`delete from portal.sign_in_codes where created_at < now() - interval '1 day'`);
+      return new Out({ body: { signedIn: true, csrf: csrfTokenFor(c.config, handle), me }, cookie: sessionCookie(handle) });
     },
   }),
 
   defineRoute('POST', '/auth/logout', {
-    summary: 'End this session everywhere it matters and clear the cookie.',
-    tag: 'Sign-in',
     access: 'public',
-    async handler(c) {
-      if (c.live) {
-        const live = c.live;
-        const access = live.row.stage === 'challenge' ? null : await accessToken(c.config, live).catch(() => null);
-        await storeCall(c.config, 'session_revoke', [live.digest, 'logout', c.correlationId]);
-        if (access) c.defer(providerLogout(c.config, access));
-      }
-      return new Out({ body: { next: 'none', csrf: null }, cookie: clearedCookie() });
+    async handler(c: RouteContext) {
+      if (c.session) await c.db.query('delete from portal.sessions where handle_digest = $1', [digestOf(c.session.handle)]);
+      return new Out({ body: { signedIn: false }, cookie: clearedCookie() });
     },
   }),
 ];

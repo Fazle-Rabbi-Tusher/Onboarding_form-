@@ -1,37 +1,29 @@
-// The declarative form format, shared by the browser and the tests.
+// The declarative form format, shared by the browser and the API.
 //
-// A form is data only: sections, fields and a closed set of conditions. There are no
-// scripts, markup or expressions. The database validates every submission against the
-// published version; the checks here exist to give people early, friendly feedback and
-// are never relied on for safety.
+// A form is data only: sections, fields and a closed set of conditions. The browser uses
+// these checks for early feedback; the API runs exactly the same checks again before a
+// request is saved, so the browser is never trusted.
 
 export type FieldType =
   | 'text' | 'textarea' | 'email' | 'phone' | 'date' | 'select' | 'multiselect' | 'checkbox'
-  | 'number' | 'products' | 'employee' | 'access' | 'info';
+  | 'number' | 'licences' | 'access' | 'info';
 
 export type Condition =
-  | { all: Condition[] }
-  | { any: Condition[] }
-  | { not: Condition }
   | { field: string; equals: string | boolean | number }
   | { field: string; notEquals: string | boolean | number }
-  | { field: string; in: string[] }
-  | { field: string; answered: boolean };
+  | { field: string; in: string[] };
 
 export interface FieldOption {
   value: string;
   label: string;
 }
 
-export interface FieldTask {
-  code: string;
-  label: string;
-  timing?: 'any' | 'at_effective';
-  kind?: 'checklist' | 'handover';
-  always?: boolean;
-  perOption?: boolean;
-  when?: Condition;
-}
+/**
+ * What choosing a licence in this field does to the company's count:
+ * take one seat (`take`), give one back (`release`), or nothing (`none`, for example a
+ * purchase request, where IC Technology updates the total once the licence is bought).
+ */
+export type LicenceEffect = 'take' | 'release' | 'none';
 
 export interface FormField {
   id: string;
@@ -43,38 +35,34 @@ export interface FormField {
   visibleWhen?: Condition;
   maxLength?: number;
   options?: FieldOption[];
-  binding?: string;
   min?: number;
   max?: number;
+  /** For `licences` fields. */
+  effect?: LicenceEffect;
+  /** For `licences` fields: allow more than one of a product (purchase requests). */
   maxQuantity?: number;
-  task?: FieldTask;
-  group?: 'removal';
 }
 
 export interface FormSection {
   id: string;
   title: string;
   help?: string;
-  visibleWhen?: Condition;
   fields: FormField[];
 }
 
-export interface FormPreset {
-  id: string;
-  label: string;
-  values: Record<string, unknown>;
-}
-
 export interface FormSchema {
-  schemaVersion: 1;
-  title?: string;
+  kind: RequestKind;
+  title: string;
+  /** One line under the title on the dashboard and in the side rail. */
+  summary: string;
   intro?: string;
   sections: FormSection[];
-  presets?: FormPreset[];
 }
 
-export interface ProductLine {
-  productId: string;
+export type RequestKind = 'onboard' | 'offboard' | 'change' | 'purchase';
+
+export interface LicenceLine {
+  licenceId: string;
   quantity: number;
 }
 
@@ -100,14 +88,9 @@ export function answerPresent(value: unknown): boolean {
   return true;
 }
 
-/** Mirrors the database's condition evaluation exactly, including its treatment of blanks. */
-export function evaluate(condition: Condition | undefined, answers: Answers, depth = 0): boolean {
-  if (!condition || typeof condition !== 'object' || depth > 4) return false;
-  if ('all' in condition) return condition.all.every((item) => evaluate(item, answers, depth + 1));
-  if ('any' in condition) return condition.any.some((item) => evaluate(item, answers, depth + 1));
-  if ('not' in condition) return !evaluate(condition.not, answers, depth + 1);
+export function evaluate(condition: Condition | undefined, answers: Answers): boolean {
+  if (!condition) return false;
   const value = answers[condition.field];
-  if ('answered' in condition) return answerPresent(value) === condition.answered;
   if ('equals' in condition || 'notEquals' in condition) {
     const expected = 'equals' in condition ? condition.equals : condition.notEquals;
     let actual: unknown = value;
@@ -116,12 +99,9 @@ export function evaluate(condition: Condition | undefined, answers: Answers, dep
     const same = actual === expected;
     return 'equals' in condition ? same : !same;
   }
-  if ('in' in condition) {
-    if (value === null || value === undefined) return false;
-    if (Array.isArray(value)) return value.some((item) => typeof item === 'string' && condition.in.includes(item));
-    return typeof value === 'string' && condition.in.includes(value);
-  }
-  return false;
+  if (value === null || value === undefined) return false;
+  if (Array.isArray(value)) return value.some((item) => typeof item === 'string' && condition.in.includes(item));
+  return typeof value === 'string' && condition.in.includes(value);
 }
 
 export interface FieldState {
@@ -140,21 +120,20 @@ function normalise(field: FormField, value: unknown): unknown {
 }
 
 /**
- * Walks the form in order, as the database does: a condition sees only the cleaned answers
- * of earlier visible fields. Returns each field's visibility and the answers that would be
- * sent (hidden and blank answers are left out).
+ * Walks the form in order: a condition sees only the cleaned answers of earlier visible
+ * fields. Returns each field's visibility and the answers that would be sent (hidden, blank
+ * and unknown answers are left out).
  */
 export function walk(schema: FormSchema, answers: Answers): { states: FieldState[]; clean: Answers } {
   const clean: Answers = {};
   const states: FieldState[] = [];
   for (const section of schema.sections) {
-    const sectionVisible = !section.visibleWhen || evaluate(section.visibleWhen, clean);
     for (const field of section.fields) {
+      const visible = !field.visibleWhen || evaluate(field.visibleWhen, clean);
       if (field.type === 'info') {
-        states.push({ section, field, visible: sectionVisible && (!field.visibleWhen || evaluate(field.visibleWhen, clean)), required: false });
+        states.push({ section, field, visible, required: false });
         continue;
       }
-      const visible = sectionVisible && (!field.visibleWhen || evaluate(field.visibleWhen, clean));
       const required = visible && (field.required === true || (field.requiredWhen !== undefined && evaluate(field.requiredWhen, clean)));
       states.push({ section, field, visible, required });
       if (!visible) continue;
@@ -168,12 +147,10 @@ export function walk(schema: FormSchema, answers: Answers): { states: FieldState
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@.]{2,24}$/;
 const PHONE = /^\+?[0-9 ()-]{6,24}$/;
 const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/**
- * A real calendar day, as the database's date cast requires. Date.parse alone rolls days
- * such as 2027-02-30 over into the next month, so the parsed day must read back the same.
- */
-function isCalendarDate(value: string): boolean {
+/** A real calendar day: Date.parse alone rolls 2027-02-30 over into March. */
+export function isCalendarDate(value: string): boolean {
   if (!DATE.test(value)) return false;
   const ms = Date.parse(`${value}T00:00:00Z`);
   return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === value;
@@ -192,34 +169,35 @@ function checkValue(field: FormField, value: unknown): string | null {
     case 'date': return typeof value === 'string' && isCalendarDate(value) ? null : 'date';
     case 'select': return typeof value === 'string' && (field.options ?? []).some((o) => o.value === value) ? null : 'option';
     case 'multiselect':
-      return Array.isArray(value) && value.every((item) => (field.options ?? []).some((o) => o.value === item)) ? null : 'option';
+      return Array.isArray(value) && value.length <= 50 && value.every((item) => (field.options ?? []).some((o) => o.value === item)) ? null : 'option';
     case 'checkbox': return typeof value === 'boolean' ? null : 'type';
     case 'number': {
       if (typeof value !== 'number' || !Number.isInteger(value)) return 'number';
       return value < (field.min ?? 0) || value > (field.max ?? 1_000_000) ? 'range' : null;
     }
-    case 'products': {
-      if (!Array.isArray(value)) return 'type';
+    case 'licences': {
+      if (!Array.isArray(value) || value.length > 50) return 'type';
       const limit = Math.min(field.maxQuantity ?? 1, 500);
-      for (const line of value as ProductLine[]) {
+      const seen = new Set<string>();
+      for (const line of value as LicenceLine[]) {
+        if (typeof line !== 'object' || line === null || typeof line.licenceId !== 'string' || !ID.test(line.licenceId)) return 'type';
+        if (seen.has(line.licenceId)) return 'type';
+        seen.add(line.licenceId);
         if (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > limit) return 'quantity';
       }
       return null;
     }
-    case 'employee': {
-      if (typeof value !== 'object' || value === null) return 'type';
-      const subject = value as { employeeId?: string; ref?: string };
-      if (subject.employeeId) return null;
-      return typeof subject.ref === 'string' && subject.ref.trim().length >= 1 && subject.ref.trim().length <= 120 ? null : 'employee';
-    }
     case 'access': {
-      if (!Array.isArray(value)) return 'type';
+      if (!Array.isArray(value) || value.length > 40) return 'type';
       const seen = new Set<string>();
       for (const line of value as AccessLine[]) {
-        const label = (line.label ?? '').trim();
+        if (typeof line !== 'object' || line === null) return 'type';
+        if (line.action !== 'add' && line.action !== 'remove') return 'type';
+        if (!(field.options ?? []).some((o) => o.value === line.resourceType)) return 'option';
+        const label = typeof line.label === 'string' ? line.label.trim() : '';
         if (label.length < 1 || label.length > 160) return 'label';
         const key = `${line.resourceType}\u001f${label.toLowerCase()}`;
-        if (seen.has(key)) return 'incompatible_actions';
+        if (seen.has(key)) return 'duplicate';
         seen.add(key);
       }
       return null;
@@ -228,7 +206,7 @@ function checkValue(field: FormField, value: unknown): string | null {
   }
 }
 
-/** Early feedback only. The database repeats and extends these checks at submission. */
+/** The same checks run in the browser (early feedback) and in the API (the real check). */
 export function validate(schema: FormSchema, answers: Answers): { clean: Answers; issues: FieldIssue[] } {
   const { states, clean } = walk(schema, answers);
   const issues: FieldIssue[] = [];
@@ -245,22 +223,51 @@ export function validate(schema: FormSchema, answers: Answers): { clean: Answers
   return { clean, issues };
 }
 
-/** Applies a position preset: only fields that exist in the form, never anything else. */
-export function applyPreset(schema: FormSchema, answers: Answers, presetId: string): Answers {
-  const preset = schema.presets?.find((item) => item.id === presetId);
-  if (!preset) return answers;
-  const known = new Set(schema.sections.flatMap((section) => section.fields.map((field) => field.id)));
-  const next: Answers = { ...answers };
-  for (const [key, value] of Object.entries(preset.values)) {
-    if (known.has(key)) next[key] = value;
-  }
-  return next;
-}
-
 export function fieldLabel(schema: FormSchema, fieldId: string): string {
   for (const section of schema.sections) {
     const field = section.fields.find((item) => item.id === fieldId);
     if (field) return field.label;
   }
   return fieldId;
+}
+
+/** Seat changes a set of clean answers asks for: +1 per seat taken, -1 per seat released. */
+export function licenceChanges(schema: FormSchema, clean: Answers): Map<string, number> {
+  const changes = new Map<string, number>();
+  for (const section of schema.sections) {
+    for (const field of section.fields) {
+      if (field.type !== 'licences' || !field.effect || field.effect === 'none') continue;
+      const lines = clean[field.id];
+      if (!Array.isArray(lines)) continue;
+      for (const line of lines as LicenceLine[]) {
+        const delta = field.effect === 'take' ? line.quantity : -line.quantity;
+        changes.set(line.licenceId, (changes.get(line.licenceId) ?? 0) + delta);
+      }
+    }
+  }
+  for (const [id, delta] of changes) if (delta === 0) changes.delete(id);
+  return changes;
+}
+
+/** An answer as plain text, for the review screen, the request page and the helpdesk email. */
+export function answerText(field: FormField, value: unknown, licenceName: (id: string) => string): string {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (field.type === 'select') return field.options?.find((option) => option.value === value)?.label ?? String(value);
+  if (field.type === 'multiselect' && Array.isArray(value)) {
+    return value.map((item) => field.options?.find((option) => option.value === item)?.label ?? String(item)).join(', ');
+  }
+  if (field.type === 'licences' && Array.isArray(value)) {
+    return (value as LicenceLine[]).map((line) => `${licenceName(line.licenceId)}${line.quantity > 1 ? ` × ${line.quantity}` : ''}`).join(', ') || '—';
+  }
+  if (field.type === 'access' && Array.isArray(value)) {
+    return (value as AccessLine[])
+      .map((line) => `${line.action === 'add' ? 'Add' : 'Remove'} ${field.options?.find((option) => option.value === line.resourceType)?.label ?? line.resourceType}: ${line.label}`)
+      .join('\n') || '—';
+  }
+  if (field.type === 'date' && typeof value === 'string') {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
+  }
+  return typeof value === 'object' ? '—' : String(value);
 }
