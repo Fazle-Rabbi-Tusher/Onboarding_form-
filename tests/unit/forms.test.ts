@@ -185,6 +185,13 @@ describe('validate error codes', () => {
     expect(codes(schema, { must: 'x', products: 'one' })).toEqual({ products: 'type' });
   });
 
+  it('accepts only real calendar days, as the database date cast does', () => {
+    expect(codes(schema, { must: 'x', date: '2028-02-29' })).toEqual({});
+    for (const date of ['2027-02-29', '2027-02-30', '2027-04-31', '2027-00-10', '27-01-01']) {
+      expect(codes(schema, { must: 'x', date }), date).toEqual({ date: 'date' });
+    }
+  });
+
   it('accepts an existing employee by id', () => {
     expect(codes(schema, { must: 'x', employee: { employeeId: '00000000-0000-4000-8000-000000000000' } })).toEqual({});
   });

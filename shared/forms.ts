@@ -169,6 +169,16 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@.]{2,24}$/;
 const PHONE = /^\+?[0-9 ()-]{6,24}$/;
 const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 
+/**
+ * A real calendar day, as the database's date cast requires. Date.parse alone rolls days
+ * such as 2027-02-30 over into the next month, so the parsed day must read back the same.
+ */
+function isCalendarDate(value: string): boolean {
+  if (!DATE.test(value)) return false;
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+}
+
 function checkValue(field: FormField, value: unknown): string | null {
   switch (field.type) {
     case 'text':
@@ -179,7 +189,7 @@ function checkValue(field: FormField, value: unknown): string | null {
     }
     case 'email': return typeof value === 'string' && EMAIL.test(value) ? null : 'email';
     case 'phone': return typeof value === 'string' && PHONE.test(value) ? null : 'phone';
-    case 'date': return typeof value === 'string' && DATE.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) ? null : 'date';
+    case 'date': return typeof value === 'string' && isCalendarDate(value) ? null : 'date';
     case 'select': return typeof value === 'string' && (field.options ?? []).some((o) => o.value === value) ? null : 'option';
     case 'multiselect':
       return Array.isArray(value) && value.every((item) => (field.options ?? []).some((o) => o.value === item)) ? null : 'option';
