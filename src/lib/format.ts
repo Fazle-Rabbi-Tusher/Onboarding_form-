@@ -105,6 +105,8 @@ export function describeError(error: unknown): string {
     case 'stale': return 'Someone else changed this while you were working. Reload to see the latest, then try again.';
     case 'stale_context': case 'no_context': return 'This tab is out of date. Reload it to continue.';
     case 'context_unavailable': return 'This company is not available right now.';
+    case 'form_version_changed': return 'This form was updated after you opened it. Reload the page to use the current version. Answers to questions that still exist are kept in your draft.';
+    case 'idempotency_key_required': return 'That could not be sent safely. Reload the page and try again.';
     case 'setup_dependency': return 'This is not available until setup is finished.';
     case 'conflict': return `That cannot be done in the current state.${error.detail ? ` (${sentence(error.detail)})` : ''}`;
     case 'validation': return 'Some answers need attention. Check the highlighted fields.';
@@ -126,6 +128,14 @@ const FIELD_TEXT: Record<string, string> = {
   incompatible_actions: 'The same resource is listed more than once.', past: 'This time has already passed.',
   ambiguous: 'This local time happens twice on that day. Choose which one you mean.',
   nonexistent: 'This local time does not exist on that day because the clocks change. Choose another time.',
+  time_ambiguous: 'This local time happens twice on that day because the clocks go back. Choose which one you mean.',
+  time_nonexistent: 'This local time does not exist on that day because the clocks go forward. Choose another time.',
+  time_invalid: 'Enter a valid date and time.', time_range: 'The date must be within the last 31 days or the next two years.',
+  time_offset_mismatch: 'Choose which of the two times you mean.', immediate_not_allowed: 'Only a leaver request can be marked immediate.',
+  forwarding_external_blocked: 'Forwarding outside your company is blocked by policy.', forwarding_destination_required: 'Enter the forwarding address.',
+  forwarding_end_required: 'Forwarding needs an end date.', forwarding_end_range: 'The forwarding end date must be within the next 12 months.',
+  retention_conflict: 'A mailbox under a retention hold cannot be deleted.', no_changes: 'Add at least one change to request.',
+  kind: 'This request type is not available.', too_large: 'This is too large to save.',
   forwarding_approval: 'Forwarding outside the company needs an approver with forwarding authority.',
 };
 

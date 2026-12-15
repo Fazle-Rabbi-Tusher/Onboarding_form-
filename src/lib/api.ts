@@ -8,6 +8,8 @@
 export interface FieldError {
   field: string;
   code: string;
+  /** For an ambiguous local time: the UTC offsets to choose between. */
+  offsets?: string[];
 }
 
 export class ApiError extends Error {

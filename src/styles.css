@@ -106,6 +106,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 .dl { display: grid; grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr); gap: 0.35rem 1rem; margin: 0; }
 .dl dt { color: var(--muted); }
 .dl dd { margin: 0; overflow-wrap: anywhere; }
+.dl .dl-row { display: contents; }
 @media (max-width: 36rem) { .dl { grid-template-columns: minmax(0, 1fr); } .dl dt { margin-top: 0.5rem; } }
 .divider { border: 0; border-top: 1px solid var(--line-soft); margin: 1rem 0; }
 
