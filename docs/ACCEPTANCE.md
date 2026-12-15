@@ -26,11 +26,7 @@ this environment does not have), **untested**.
 | `npm run test:load -- --sessions 20 --seconds 20` | 873 requests, all 200; p50 431 ms, p95 1049 ms, p99 1350 ms |
 | Static check of every PL/pgSQL function (`plpgsql_check`) | 235 functions, 0 errors |
 | `select portal_private.assert_invariants()` | `ok` |
-| GitHub Actions on the branch | see "Continuous integration" below |
-
-## Continuous integration
-
-CI_RESULT
+| GitHub Actions on the branch (commit `83fc015`) | all three jobs succeeded: static checks; database and integration on a fresh local Supabase; browser tests on Chromium |
 
 ## Results by check
 
