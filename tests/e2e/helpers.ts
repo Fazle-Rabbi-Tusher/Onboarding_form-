@@ -113,7 +113,11 @@ export async function watchPage(page: Page): Promise<Problems> {
     if (message.type() === 'error') problems.consoleErrors.push(`${message.text()} (${message.location().url})`);
   });
   page.on('pageerror', (error) => problems.pageErrors.push(error.message));
-  page.on('requestfailed', (request) => problems.failedRequests.push(`${request.method()} ${request.url()} ${request.failure()?.errorText ?? ''}`));
+  page.on('requestfailed', (request) => {
+    const reason = request.failure()?.errorText ?? '';
+    // Navigating away cancels requests that were still in flight; that is not a failure.
+    if (!reason.includes('ERR_ABORTED')) problems.failedRequests.push(`${request.method()} ${request.url()} ${reason}`);
+  });
   await page.exposeFunction('__reportCsp', (text: string) => problems.cspViolations.push(text));
   await page.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', (event) => {
@@ -145,6 +149,12 @@ export async function completeSignIn(page: Page, email: string): Promise<void> {
   await page.getByLabel('Work email address').fill(email);
   const since = await sendWindow(email);
   await page.getByRole('button', { name: 'Email me a sign-in code' }).click();
+  const next = page.getByRole('heading', { name: 'Check your email' });
+  const refused = page.getByText(/Too many attempts\./);
+  await expect(next.or(refused)).toBeVisible();
+  if (await refused.isVisible()) {
+    throw new Error(`Sign-in for ${email} is rate limited by the portal (${await refused.innerText()}). The server allows 8 codes per address and 30 per client address in 15 and 10 minutes; wait and run again.`);
+  }
   const code = await latestCode(MAIL_URL, email, since);
   await page.getByLabel('Email code').fill(code);
   await page.getByRole('button', { name: 'Continue' }).click();

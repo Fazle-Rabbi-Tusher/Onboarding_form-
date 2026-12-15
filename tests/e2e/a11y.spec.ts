@@ -23,6 +23,7 @@ const findings: Finding[] = [];
 type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
 
 async function audit(page: Page, name: string): Promise<void> {
+  await shot(page, `screen-${name}`);
   const result = await new AxeBuilder({ page: page as unknown as AxePage }).withTags(TAGS).analyze();
   const mine: Finding[] = result.violations.flatMap((violation) => violation.nodes.map((node) => ({
     page: name,
@@ -31,6 +32,7 @@ async function audit(page: Page, name: string): Promise<void> {
     targets: node.target.map(String),
     help: violation.help,
   })));
+  console.log(`AXE ${name}: ${result.passes.length} rules passed, ${result.violations.length} violated, ${result.incomplete.length} need manual review (${result.incomplete.map((item) => item.id).join(', ')})`);
   findings.push(...mine);
   for (const item of mine) console.log(`AXE ${item.page} | ${item.id} | ${item.impact} | ${item.targets.join(' ')} | ${item.help}`);
   const blocking = mine.filter((item) => item.impact === 'serious' || item.impact === 'critical');
@@ -99,7 +101,7 @@ test('axe: Riley dashboard', async () => {
 test('axe: Riley new starter step 1', async () => {
   await riley.page.goto('/requests/new/onboard');
   await settle(riley.page);
-  await expect(riley.page.getByText('Step 1 of', { exact: false }).first()).toBeVisible();
+  await expect(riley.page.getByText('Step 1 of 7', { exact: true })).toBeVisible();
   await audit(riley.page, 'new-starter-step-1');
 });
 

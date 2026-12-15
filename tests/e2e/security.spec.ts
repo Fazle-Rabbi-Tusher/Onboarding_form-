@@ -79,6 +79,8 @@ test.describe('signed in', () => {
     test.setTimeout(240_000);
     riley = await signIn(browser, PEOPLE.riley);
     blake = await signIn(browser, PEOPLE.blake);
+    // Leaving a half-filled form raises the browser's "unsaved changes" prompt; accept it.
+    riley.page.on('dialog', (dialog) => void dialog.accept());
     acaciaRequest = await aRequestUrl(riley.page);
   });
 
@@ -92,8 +94,9 @@ test.describe('signed in', () => {
       const answered = page.waitForResponse((response) => /\/api\/requests\/[0-9a-f-]{36}$/.test(response.url()));
       await page.goto(url);
       const response = await answered;
-      await settle(page);
-      await expect(page.getByText('Loading…')).toHaveCount(0);
+      // The not-found screen is a bare notice with no page heading, so wait for the notice itself.
+      await expect(page.getByText('That was not found, or you do not have access to it.')).toBeVisible();
+      await page.waitForLoadState('networkidle');
       return { status: response.status(), main: (await page.locator('main').innerText()).replace(/\s+/g, ' ') };
     };
     const acacia = await probe(new URL(acaciaRequest).pathname);
@@ -162,13 +165,10 @@ test.describe('signed in', () => {
     const cookies = await context.cookies();
     expect(cookies.map((cookie) => cookie.name)).toEqual(['__Host-portal']);
     expect(cookies[0]).toMatchObject({ httpOnly: true, secure: true, path: '/' });
-    // Leave the half-filled form without the "unsaved changes" prompt.
-    await page.goto('/account', { waitUntil: 'commit' }).catch(() => undefined);
   });
 
   test('(g) after Sign out, Back and a protected address show sign-in', async () => {
     const { page } = riley;
-    page.on('dialog', (dialog) => void dialog.accept());
     await page.goto(new URL(acaciaRequest).pathname);
     await settle(page);
     await page.getByRole('button', { name: 'Sign out' }).click();

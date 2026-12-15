@@ -161,7 +161,8 @@ test('after approval the worker delivers the helpdesk ticket and Riley sees its 
   const { page } = riley;
   await page.goto(requestUrl);
   const card = page.locator('section, .card').filter({ has: page.getByRole('heading', { name: 'Helpdesk ticket' }) }).last();
-  console.log('TICKETCARD', (await card.innerText()).replace(/\s+/g, ' '));
+  await expect(card).toContainText('Ticket linked');
+  await expect(card).toContainText(/Ticket reference\s*[A-Z]+-[A-Z0-9]+/);
   await shot(page, 'onboarding-12a-riley-ticket-after-approval');
 });
 
@@ -190,7 +191,7 @@ test('Taylor starts work, records every task and completes the request', async (
   await page.getByRole('button', { name: 'Complete request' }).click();
   const confirm = page.getByRole('dialog', { name: `Complete ${reference}` });
   await confirm.getByRole('button', { name: 'Complete request' }).click();
-  await expect(confirm.getByRole('alert').or(confirm.locator('.err, .banner-danger')).first()).toBeVisible();
+  await expect(confirm.getByText('Every task needs a verified outcome before the request can be completed.')).toBeVisible();
   await confirm.getByRole('button', { name: 'Cancel' }).click();
 
   const record = page.getByRole('button', { name: /^Record outcome for / });
@@ -234,4 +235,19 @@ test('Riley sees it completed, the seat used, and no technician-only task detail
   expect(level.held).toBe(before.held);
   expect(level.free).toBe(before.free - 1);
   await shot(page, 'onboarding-18-riley-licence-inventory-after-completion');
+});
+
+// DEFECT (found by this suite, not fixed here): the "Work progress" meter on a completed request
+// is drawn in the error colour. `Meter` marks a full bar with the class `full`, and
+// `.meter.full > span { background: var(--err) }` is meant for a licence pool that is used up,
+// but the same component shows task progress, where full means every task is done.
+// Steps: open any completed request (for example the one this file just completed).
+// Expected: a full task meter is drawn in a success or neutral colour.
+// Observed: it is drawn in the error red. Screenshot: /tmp/claude-0/s/935864858084/scratchpad/shots/defect-01-task-meter-red-when-complete.png
+// Likely files: src/pages/work/common.tsx (Meter), src/pages/RequestDetail.tsx via src/pages/work/requestParts.tsx (TaskCard), src/styles.css (.meter.full).
+test.fixme('the task progress meter is not drawn in the error colour when every task is done', async () => {
+  const { page } = riley;
+  await page.goto(requestUrl);
+  await expect(page.getByText('Completed', { exact: true }).first()).toBeVisible();
+  await expect(page.locator('.meter.full')).toHaveCount(0);
 });
