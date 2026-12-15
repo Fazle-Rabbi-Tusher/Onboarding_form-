@@ -620,6 +620,7 @@ declare
   v_ps record;
   v_company uuid;
   v_recovery uuid;
+  v_recovery_company uuid;
   v_binding uuid;
 begin
   select * into v_session from portal_private.sessions where handle_digest = p_handle_digest for update;
@@ -642,9 +643,12 @@ begin
   where m.user_id = v_session.user_id and m.state = 'pending_review'
   order by m.created_at
   limit 1;
-  select rc.id, coalesce(v_company, rc.company_id) into v_recovery, v_company
+  -- Kept in its own variables: a SELECT INTO that finds no recovery case sets its targets to
+  -- null, which must not discard the company found from the pending membership above.
+  select rc.id, rc.company_id into v_recovery, v_recovery_company
   from portal_private.recovery_cases rc
   where rc.user_id = v_session.user_id and rc.state = 'verified';
+  v_company := coalesce(v_company, v_recovery_company);
 
   insert into portal_private.factor_bindings (user_id, factor_id, state, company_id, recovery_case_id)
   values (v_session.user_id, v_session.pending_factor_id, 'pending_review', v_company, v_recovery)
@@ -662,12 +666,14 @@ begin
     v_binding, 'success', jsonb_build_object('state', 'pending_review'), p_correlation_id);
 
   if v_company is not null then
+    -- A plain insert: the session-store role is insert-only on the outbox, and an ON CONFLICT
+    -- arbiter would need SELECT on it. The key carries the binding id created just above, so
+    -- it cannot collide.
     insert into portal.outbox_events (company_id, stream, kind, action, dedupe_key, payload)
     values (v_company, 'notify:' || v_binding::text, 'notify.email', 'identity_review_pending',
             'identity_review:' || v_binding::text,
             jsonb_build_object('template', 'identity_review_pending', 'audience', 'identity_reviewers',
-                               'binding_id', v_binding))
-    on conflict (company_id, dedupe_key) do nothing;
+                               'binding_id', v_binding));
   end if;
   return jsonb_build_object('next', 'pending_review', 'binding_id', v_binding);
 end;

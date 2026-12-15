@@ -13,6 +13,10 @@ create policy companies_job_lock on portal.companies for update to portal_job_de
   using (id = (select portal_private.job_company()))
   with check (id = (select portal_private.job_company()));
 grant update on portal.request_revisions, portal.request_lines to portal_job_definer;
+-- The retention purge locates the revisions of closed requests and skips those already
+-- emptied, so it has to read these three columns (still confined to the job's company by the
+-- tenant_job policy). Without this the whole daily sweep is refused.
+grant select (company_id, request_id, answers) on portal.request_revisions to portal_job_definer;
 grant delete on portal.sync_snapshots to portal_job_definer;
 
 -- Answers are immutable. The single exception is redaction by the retention purge, which

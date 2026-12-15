@@ -321,16 +321,20 @@ set search_path = ''
 as $$
 declare
   v_ctx portal_private.ctx_t := portal_private.session_ctx();
-  v_count integer;
 begin
-  update portal_private.sessions set revoked_at = now(), revoke_reason = 'user_revoked'
-  where id = p_session_id and user_id = v_ctx.user_id and revoked_at is null;
-  get diagnostics v_count = row_count;
-  if v_count = 0 then
+  perform 1 from portal_private.sessions
+  where id = p_session_id and user_id = v_ctx.user_id and revoked_at is null
+  for update;
+  if not found then
     perform portal_private.fail(404, 'not_found');
   end if;
+  -- The audit row is written while the caller's session is still live. When the session
+  -- being revoked is the current one, an audit insert after the revocation would no longer
+  -- have a live session to be checked against and the whole call would be refused.
   perform portal_private.audit_write(v_ctx.company_id, v_ctx.user_id, 'user', 'auth.session_revoke', 'session',
     p_session_id, 'success', '{}'::jsonb);
+  update portal_private.sessions set revoked_at = now(), revoke_reason = 'user_revoked'
+  where id = p_session_id and user_id = v_ctx.user_id and revoked_at is null;
   return jsonb_build_object('revoked', true, 'current', p_session_id = v_ctx.session_id);
 end;
 $$;
@@ -344,9 +348,11 @@ as $$
 declare
   v_ctx portal_private.ctx_t := portal_private.session_ctx();
 begin
-  perform portal_private.bump_security_epoch(v_ctx.user_id, 'user_revoked_all');
+  -- Audit first: once the epoch is bumped the caller's own session is revoked too, and an
+  -- audit insert after that point is refused for want of a live session.
   perform portal_private.audit_write(v_ctx.company_id, v_ctx.user_id, 'user', 'auth.session_revoke_all', 'session',
     v_ctx.session_id, 'success', '{}'::jsonb);
+  perform portal_private.bump_security_epoch(v_ctx.user_id, 'user_revoked_all');
   return jsonb_build_object('revoked', true);
 end;
 $$;
@@ -982,11 +988,14 @@ begin
       end loop;
       perform portal_private.bump_security_epoch(v_change.subject_user_id, 'role_changed');
     elsif v_change.kind = 'authority_grant' then
+      -- Replace rather than upsert: the definer role may insert and delete authorities but
+      -- not update them, so an ON CONFLICT DO UPDATE here is refused for want of privilege.
+      delete from portal.membership_authorities
+      where company_id = v_ctx.company_id and user_id = v_change.subject_user_id
+        and authority = v_change.payload ->> 'authority';
       insert into portal.membership_authorities (company_id, user_id, authority, granted_by, reviewed_by)
       values (v_ctx.company_id, v_change.subject_user_id, v_change.payload ->> 'authority',
-              v_change.proposed_by, v_ctx.user_id)
-      on conflict (company_id, user_id, authority) do update
-        set granted_by = excluded.granted_by, reviewed_by = excluded.reviewed_by, granted_at = now();
+              v_change.proposed_by, v_ctx.user_id);
       perform portal_private.bump_security_epoch(v_change.subject_user_id, 'role_changed');
     elsif v_change.kind = 'company_reactivate' then
       update portal.companies set state = 'active', suspended_at = null, suspended_by = null, suspended_reason = null

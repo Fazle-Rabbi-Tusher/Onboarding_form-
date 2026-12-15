@@ -22,10 +22,40 @@ export function pool(): pg.Pool {
   return poolRef;
 }
 
+// Companies created by this process. They are retired when the pool closes so that repeated
+// runs do not leave an ever-growing set of live tenants (and queued deliveries) behind for the
+// platform-wide worker functions to walk. Only data this process created is touched.
+const createdCompanies = new Set<string>();
+
+export function trackCompany(id: string): void {
+  createdCompanies.add(id);
+}
+
+/** Cancels unfinished deliveries of the given synthetic companies and marks them as exited. */
+export async function retireCompanies(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  for (const id of ids) createdCompanies.delete(id);
+  const db = pool();
+  await db.query(
+    `update portal.outbox_events set state = 'cancelled', lease_until = null, lease_owner = null
+      where company_id = any($1::uuid[]) and state in ('pending', 'claimed', 'unknown', 'needs_review')`,
+    [ids],
+  );
+  await db.query(
+    `update portal.companies set state = 'exited', delivery_paused = true
+      where id = any($1::uuid[]) and state <> 'exited'`,
+    [ids],
+  );
+}
+
 export async function closePool(): Promise<void> {
   if (poolRef) {
-    await poolRef.end();
-    poolRef = undefined;
+    try {
+      await retireCompanies([...createdCompanies]);
+    } finally {
+      await poolRef.end();
+      poolRef = undefined;
+    }
   }
 }
 
@@ -249,6 +279,7 @@ export async function makeWorld(options: WorldOptions = {}): Promise<World> {
     op1.id,
     op2.id,
   ]);
+  trackCompany(company);
   const mk = (name: string, d: string) => newUser(name, d, op1.id);
   const [tech, tech2, requester, requester2, approver, approver2, admin, auditor] = await Promise.all([
     mk('Taylor Technician', ict),
@@ -330,4 +361,436 @@ export async function stockOf(actor: Actor, productId: string): Promise<StockNum
   const found = list.products.find((p) => p.id === productId);
   if (!found) throw new Error('product not in stock list');
   return found.stock;
+}
+
+// ---------------------------------------------------------------------------------------
+// Gateway (session store) helpers
+// ---------------------------------------------------------------------------------------
+
+/** A fresh opaque session handle digest, as the gateway derives one from a new cookie value. */
+export function newHandle(): Buffer {
+  return randomBytes(32);
+}
+
+export function sha256(text: string): Buffer {
+  return createHash('sha256').update(text, 'utf8').digest();
+}
+
+/** Calls a table-returning gateway_api function and gives back its first row (or null). */
+export async function gatewayRow<T = any>(fn: string, args: unknown[] = []): Promise<T | null> {
+  const list = args.map((_, i) => `$${i + 1}`).join(', ');
+  const row = await callAs<T | undefined>('portal_gateway', null, `select row_to_json(t) from gateway_api.${fn}(${list}) t`, args.map(encode));
+  return row ?? null;
+}
+
+/** A person who exists at the identity provider only: no portal profile, no binding. */
+export async function providerUser(name: string, domain: string, exactEmail: string | null = null): Promise<{ id: string; email: string }> {
+  const id = randomUUID();
+  const email = exactEmail ?? `${name.toLowerCase().replace(/[^a-z]+/g, '.')}.${tag()}@${domain}`;
+  await sql(
+    `insert into auth.users (instance_id, id, aud, role, email, email_confirmed_at, created_at, updated_at,
+       raw_app_meta_data, raw_user_meta_data)
+     values ('00000000-0000-0000-0000-000000000000', $1, 'authenticated', 'authenticated', $2, now(), now(), now(),
+       '{"provider":"email","providers":["email"]}', '{}')`,
+    [id, email],
+  );
+  return { id, email };
+}
+
+/** A provider-side authenticator (TOTP) factor row for the user. */
+export async function providerFactor(userId: string, status: 'verified' | 'unverified' = 'verified', factorId: string = randomUUID()): Promise<string> {
+  await sql(
+    `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret)
+     values ($1, $2, $3, 'totp', $4::auth.factor_status, now(), now(), 'SYNTHETICSECRETNOTREAL')`,
+    [factorId, userId, `Authenticator ${tag()}`, status],
+  );
+  return factorId;
+}
+
+/** A provider session row, as the identity provider holds after the email code (aal1) or the authenticator (aal2). */
+export async function providerSession(userId: string, aal: 'aal1' | 'aal2' = 'aal1', factorId: string | null = null): Promise<string> {
+  const id = randomUUID();
+  await sql(
+    `insert into auth.sessions (id, user_id, created_at, updated_at, aal, factor_id)
+     values ($1, $2, now(), now(), $3::auth.aal_level, $4)`,
+    [id, userId, aal, factorId],
+  );
+  return id;
+}
+
+export async function providerSessionSet(sessionId: string, aal: 'aal1' | 'aal2', factorId: string | null): Promise<void> {
+  await sql('update auth.sessions set aal = $2::auth.aal_level, factor_id = $3, updated_at = now() where id = $1', [sessionId, aal, factorId]);
+}
+
+const TOKEN_BLOB = Buffer.from('synthetic-encrypted-provider-tokens');
+
+export function accessExpiry(minutes = 55): string {
+  return new Date(Date.now() + minutes * 60_000).toISOString();
+}
+
+export interface Challenge {
+  handle: Buffer;
+  begin: { session_id: string; send: boolean };
+}
+
+/** Step one of sign-in exactly as the gateway performs it: an email code challenge. */
+export async function challenge(email: string, handle: Buffer = newHandle()): Promise<Challenge> {
+  const begin = await gateway<{ session_id: string; send: boolean }>('challenge_begin', [handle, email, 'Chrome on Linux', randomBytes(32)]);
+  return { handle, begin };
+}
+
+export interface Preauth {
+  handle: Buffer;
+  providerSessionId: string;
+  result: { next: string; session_id?: string };
+}
+
+/** Step two: the email code was correct; the provider issued an aal1 session. */
+export async function promote(user: { id: string; email: string }, from: Buffer): Promise<Preauth> {
+  const providerSessionId = await providerSession(user.id, 'aal1', null);
+  const handle = newHandle();
+  const result = await gateway<{ next: string; session_id?: string }>('session_promote', [
+    from, handle, user.id, providerSessionId, TOKEN_BLOB, 'v1', accessExpiry(), randomUUID(),
+  ]);
+  return { handle, providerSessionId, result };
+}
+
+/** Step three: the authenticator code was correct; the provider session is now aal2 for that factor. */
+export async function activate(pre: Preauth, factorId: string): Promise<{ handle: Buffer; result: { company_id: string | null; context_version: number; session_id: string } }> {
+  await providerSessionSet(pre.providerSessionId, 'aal2', factorId);
+  const handle = newHandle();
+  const result = await gateway<{ company_id: string | null; context_version: number; session_id: string }>('session_activate', [
+    pre.handle, handle, TOKEN_BLOB, 'v1', accessExpiry(), randomUUID(),
+  ]);
+  return { handle, result };
+}
+
+/** The whole sign-in through the real gateway functions (no fixture shortcut). */
+export async function gatewaySignIn(user: TestUser): Promise<Actor> {
+  const c = await challenge(user.email);
+  const pre = await promote(user, c.handle);
+  const act = await activate(pre, user.factorId);
+  const companyId = act.result.company_id;
+  return {
+    user,
+    sid: pre.providerSessionId,
+    handle: act.handle,
+    companyId,
+    ctx: { companyId, contextVersion: act.result.context_version },
+    claims: { sub: user.id, session_id: pre.providerSessionId, aal: 'aal2', role: 'authenticated', email: user.email },
+  };
+}
+
+/** Switches the active company context through the gateway; the handle rotates. */
+export async function selectContext(actor: Actor, companyId: string, kind: 'member' | 'control' | 'support' = 'member'): Promise<Actor> {
+  const handle = newHandle();
+  const result = await gateway<{ company_id: string; context_kind: string; context_version: number }>('context_select', [
+    actor.handle, handle, companyId, kind, randomUUID(),
+  ]);
+  return { ...actor, handle, companyId: result.company_id, ctx: { companyId: result.company_id, contextVersion: result.context_version } };
+}
+
+// ---------------------------------------------------------------------------------------
+// Worker helpers
+// ---------------------------------------------------------------------------------------
+
+/**
+ * Calls worker_api.<fn> as the worker role, with every queue row that belongs to a company
+ * outside `companies` hidden for the duration of that one transaction. The worker functions
+ * are platform-wide by design; this keeps a test from claiming, reaping or reconciling
+ * deliveries that belong to other work on the shared local database, and makes the result
+ * deterministic. The function under test runs unmodified, and no other session ever sees
+ * the hidden rows change.
+ */
+export async function workerScoped<T = any>(companies: string[], fn: string, args: unknown[] = [], onlyEvents: string[] | null = null): Promise<T> {
+  const client = await pool().connect();
+  try {
+    await client.query('begin');
+    // With `onlyEvents`, every other queue row is hidden too, so one named delivery can be
+    // picked up deterministically. Hiding never changes a row's state, so the per-stream
+    // ordering rule of the claim still sees earlier unresolved deliveries.
+    const hidden = await client.query<{ id: string; state: string; available_at: string; lease_until: string | null }>(
+      `select e.id, e.state, e.available_at::text as available_at, e.lease_until::text as lease_until
+         from portal.outbox_events e
+        where (e.company_id <> all($1::uuid[]) or ($2::uuid[] is not null and e.id <> all($2::uuid[])))
+          and e.state in ('pending', 'unknown', 'claimed')
+        order by e.id
+          for update of e skip locked`,
+      [companies, onlyEvents],
+    );
+    const ids = hidden.rows.map((r) => r.id);
+    if (ids.length > 0) {
+      await client.query(
+        `update portal.outbox_events e
+            set available_at = case when e.state = 'claimed' then e.available_at else 'infinity'::timestamptz end,
+                lease_until = case when e.state = 'claimed' then 'infinity'::timestamptz else e.lease_until end
+          where e.id = any($1::uuid[])`,
+        [ids],
+      );
+    }
+    await client.query('set local role portal_worker');
+    const list = args.map((_, i) => `$${i + 1}`).join(', ');
+    const result = await client.query({ text: `select worker_api.${fn}(${list})`, values: args.map(encode), rowMode: 'array' });
+    await client.query('reset role');
+    if (ids.length > 0) {
+      await client.query(
+        `update portal.outbox_events e
+            set available_at = h.available_at::timestamptz, lease_until = h.lease_until::timestamptz
+           from unnest($1::uuid[], $2::text[], $3::text[]) as h(id, available_at, lease_until)
+          where e.id = h.id`,
+        [ids, hidden.rows.map((r) => r.available_at), hidden.rows.map((r) => r.lease_until)],
+      );
+    }
+    await client.query('commit');
+    return (result.rows[0] as unknown[] | undefined)?.[0] as T;
+  } catch (error) {
+    await client.query('rollback').catch(() => undefined);
+    throw convert(error);
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Calls worker_api.sweep(scope) as the worker role, confined to `companies`. The sweep walks
+ * every live company on the platform; on the shared local database that would raise alerts,
+ * queue reminders and write purge records for companies that belong to other work. Inside
+ * one transaction every other live company is marked as exited (and its due urgent alerts as
+ * already escalated) just before the call and put back exactly as it was just after, with
+ * row triggers off for those two bookkeeping statements only, so that neither the version
+ * counters of those companies nor anything another session can see is changed.
+ */
+export async function sweepScoped<T = any>(companies: string[], scope: string): Promise<T> {
+  const client = await pool().connect();
+  const bookkeeping = async (statements: () => Promise<void>) => {
+    await client.query('set local session_replication_role = replica');
+    await statements();
+    await client.query('set local session_replication_role = origin');
+  };
+  try {
+    await client.query('begin');
+    const foreign = await client.query<{ id: string; state: string }>(
+      `select c.id, c.state from portal.companies c
+        where c.id <> all($1::uuid[]) and c.state <> 'exited'
+        order by c.id
+          for no key update skip locked`,
+      [companies],
+    );
+    const alerts = await client.query<{ id: string }>(
+      `select a.id from portal.alerts a
+        where a.company_id <> all($1::uuid[]) and a.kind = 'urgent_unacknowledged' and a.state = 'open' and a.escalated_at is null
+        order by a.id
+          for update skip locked`,
+      [companies],
+    );
+    const companyIds = foreign.rows.map((r) => r.id);
+    const alertIds = alerts.rows.map((r) => r.id);
+    await bookkeeping(async () => {
+      if (companyIds.length > 0) await client.query("update portal.companies set state = 'exited' where id = any($1::uuid[])", [companyIds]);
+      if (alertIds.length > 0) await client.query("update portal.alerts set escalated_at = 'infinity' where id = any($1::uuid[])", [alertIds]);
+    });
+    await client.query('set local role portal_worker');
+    const result = await client.query({ text: 'select worker_api.sweep($1)', values: [scope], rowMode: 'array' });
+    await client.query('reset role');
+    await bookkeeping(async () => {
+      if (companyIds.length > 0) {
+        await client.query(
+          `update portal.companies c set state = h.state
+             from unnest($1::uuid[], $2::text[]) as h(id, state)
+            where c.id = h.id`,
+          [companyIds, foreign.rows.map((r) => r.state)],
+        );
+      }
+      if (alertIds.length > 0) await client.query('update portal.alerts set escalated_at = null where id = any($1::uuid[])', [alertIds]);
+    });
+    await client.query('commit');
+    return (result.rows[0] as unknown[] | undefined)?.[0] as T;
+  } catch (error) {
+    await client.query('rollback').catch(() => undefined);
+    throw convert(error);
+  } finally {
+    client.release();
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// Concurrency helper
+// ---------------------------------------------------------------------------------------
+
+export interface ApiCall {
+  actor: Actor;
+  fn: string;
+  args: Record<string, unknown>;
+}
+
+export interface Settled<T = any> {
+  ok: boolean;
+  value?: T;
+  error?: ApiError;
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function beginAs(client: pg.PoolClient, actor: Actor): Promise<void> {
+  await client.query('begin');
+  await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(actor.claims)]);
+  await client.query('set local role authenticated');
+}
+
+async function runCall(client: pg.PoolClient, call: ApiCall): Promise<Settled> {
+  const names = Object.keys(call.args);
+  const list = names.map((n, i) => `${n} => $${i + 1}`).join(', ');
+  try {
+    const result = await client.query({ text: `select api.${call.fn}(${list})`, values: names.map((n) => encode(call.args[n])), rowMode: 'array' });
+    return { ok: true, value: (result.rows[0] as unknown[] | undefined)?.[0] };
+  } catch (error) {
+    const converted = convert(error);
+    if (converted instanceof ApiError) return { ok: false, error: converted };
+    throw converted;
+  }
+}
+
+/**
+ * Two api.* calls on two connections that genuinely overlap: the first call runs and its
+ * transaction is held open; the second is started and, when it needs something the first
+ * holds, is observed waiting on a lock before the first is finished (committed when it
+ * succeeded and `firstCommits` is true, otherwise rolled back, as when the connection dies
+ * before commit). `blocked` reports whether the second call really had to wait.
+ */
+export async function overlap(first: ApiCall, second: ApiCall, firstCommits = true): Promise<{ first: Settled; second: Settled; blocked: boolean }> {
+  const c1 = await pool().connect();
+  const c2 = await pool().connect();
+  try {
+    await beginAs(c1, first.actor);
+    await beginAs(c2, second.actor);
+    const pid = (await c2.query<{ pid: number }>('select pg_backend_pid() as pid')).rows[0]?.pid;
+    const r1 = await runCall(c1, first);
+    let settled = false;
+    const pending = runCall(c2, second).then((r) => {
+      settled = true;
+      return r;
+    });
+    let blocked = false;
+    for (let i = 0; i < 300 && !settled; i += 1) {
+      const waiting = await pool().query<{ wait_event_type: string | null }>('select wait_event_type from pg_stat_activity where pid = $1', [pid]);
+      if (waiting.rows[0]?.wait_event_type === 'Lock') {
+        blocked = true;
+        break;
+      }
+      await pause(10);
+    }
+    await c1.query(r1.ok && firstCommits ? 'commit' : 'rollback');
+    const r2 = await pending;
+    await c2.query(r2.ok ? 'commit' : 'rollback');
+    return { first: r1, second: r2, blocked };
+  } catch (error) {
+    await c1.query('rollback').catch(() => undefined);
+    await c2.query('rollback').catch(() => undefined);
+    throw error;
+  } finally {
+    c1.release();
+    c2.release();
+  }
+}
+
+/** Runs one api.* call and then abandons the transaction, as when the connection is lost before commit. */
+export async function apiThenRollback(call: ApiCall): Promise<Settled> {
+  const client = await pool().connect();
+  try {
+    await beginAs(client, call.actor);
+    const result = await runCall(client, call);
+    await client.query('rollback');
+    return result;
+  } finally {
+    client.release();
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// Catalogue of entry points, for sweeps that must hold for every function
+// ---------------------------------------------------------------------------------------
+
+export interface FnInfo {
+  schema: string;
+  name: string;
+  args: string[];
+  types: string[];
+  returns: string;
+}
+
+/** Every function in a schema with its input argument names and types. */
+export async function listFunctions(schema: string): Promise<FnInfo[]> {
+  return sql<FnInfo>(
+    `select n.nspname as schema, p.proname as name,
+            coalesce(p.proargnames[1:p.pronargs], '{}'::text[]) as args,
+            array(select format_type(t, null) from unnest(p.proargtypes::oid[]) t) as types,
+            format_type(p.prorettype, null) as returns
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = $1
+      order by p.proname`,
+    [schema],
+  );
+}
+
+function placeholder(type: string): unknown {
+  switch (type) {
+    case 'jsonb':
+      return '{}';
+    case 'uuid':
+      return randomUUID();
+    case 'integer':
+    case 'bigint':
+      return '1';
+    case 'boolean':
+      return 'false';
+    case 'bytea':
+      return randomBytes(32);
+    case 'timestamp with time zone':
+      return new Date().toISOString();
+    case 'text[]':
+      return '{}';
+    default:
+      return 'x'.repeat(24);
+  }
+}
+
+/** A syntactically valid call of the function with harmless placeholder arguments. */
+export function placeholderCall(f: FnInfo, overrides: Record<string, unknown> = {}): { text: string; params: unknown[] } {
+  const list = f.args.map((a, i) => `${a} => $${i + 1}::${f.types[i]}`).join(', ');
+  const params = f.args.map((a, i) => (a in overrides ? encode(overrides[a]) : placeholder(f.types[i] ?? 'text')));
+  return { text: `select ${f.schema}.${f.name}(${list})`, params };
+}
+
+export interface SweepOutcome {
+  fn: string;
+  status: number | null;
+  code: string | null;
+  value?: unknown;
+}
+
+/** Calls every listed function under a role and claims, and reports how each one answered. */
+export async function sweep(
+  role: string,
+  claims: Record<string, unknown> | null,
+  functions: FnInfo[],
+  overrides: Record<string, unknown> = {},
+): Promise<SweepOutcome[]> {
+  const out: SweepOutcome[] = [];
+  const queue = [...functions];
+  const runners = Array.from({ length: 6 }, async () => {
+    for (;;) {
+      const f = queue.shift();
+      if (!f) return;
+      const call = placeholderCall(f, overrides);
+      try {
+        const value = await callAs<unknown>(role, claims, call.text, call.params);
+        out.push({ fn: f.name, status: null, code: null, value });
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw new Error(`${f.schema}.${f.name}: ${String(error)}`);
+        out.push({ fn: f.name, status: error.status, code: error.code });
+      }
+    }
+  });
+  await Promise.all(runners);
+  return out.sort((a, b) => a.fn.localeCompare(b.fn));
 }
