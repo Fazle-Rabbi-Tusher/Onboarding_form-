@@ -21,7 +21,7 @@
     "worker:local": "tsx scripts/worker-local.ts",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "lint": "eslint . --max-warnings 0",
-    "test": "vitest run --project unit",
+    "test": "vitest run --project unit --project unit-dom",
     "test:db": "vitest run --project db",
     "test:integration": "vitest run --project integration",
     "test:e2e": "playwright test --trace off",
