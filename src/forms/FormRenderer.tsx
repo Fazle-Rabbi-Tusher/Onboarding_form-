@@ -26,6 +26,8 @@ interface Props {
   catalogue: CatalogueItem[];
   canSearchEmployees: boolean;
   disabled?: boolean;
+  /** Render only this section (for step-by-step forms). Its heading can then take focus. */
+  onlySection?: string;
   onChange(fieldId: string, value: unknown): void;
 }
 
@@ -223,16 +225,17 @@ function FieldControl({ field, required, answers, error, catalogue, canSearchEmp
   }
 }
 
-export function FormRenderer({ schema, answers, errors, catalogue, canSearchEmployees, disabled, onChange }: Props) {
+export function FormRenderer({ schema, answers, errors, catalogue, canSearchEmployees, disabled, onlySection, onChange }: Props) {
   const { states } = walk(schema, answers);
   return (
     <>
       {schema.sections.map((section) => {
+        if (onlySection !== undefined && section.id !== onlySection) return null;
         const fields = states.filter((state) => state.section.id === section.id && state.visible);
         if (fields.length === 0) return null;
         return (
           <section key={section.id} className="formsection stack" aria-labelledby={`section-${section.id}`}>
-            <h2 id={`section-${section.id}`}>{section.title}</h2>
+            <h2 id={`section-${section.id}`} tabIndex={onlySection !== undefined ? -1 : undefined}>{section.title}</h2>
             {section.help ? <p className="muted">{section.help}</p> : null}
             {fields.map((state) => (
               <div key={state.field.id} id={`field-${state.field.id}`}>

@@ -30,7 +30,7 @@ export function Dashboard() {
   const company = session.me?.company;
   return (
     <>
-      <PageHeader title={company ? company.name : 'Dashboard'}>
+      <PageHeader title={company ? company.name : 'Dashboard'} eyebrow="Dashboard">
         Signed in as {session.me?.displayName}. Times are shown in {company?.timeZone.replace(/_/g, ' ') ?? 'company'} time.
       </PageHeader>
       <QueryState query={query}>

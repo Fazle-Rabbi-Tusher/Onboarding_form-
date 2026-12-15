@@ -125,42 +125,67 @@ export function Shell({ children }: { children: ReactNode }) {
     { to: '/workspace/audit', label: 'Workspace audit', show: !inCompany && session.canControl('control.audit.read') },
   ];
 
+  const initials = (me?.displayName ?? '')
+    .split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join('') || '?';
+
   return (
     <>
       <a className="skip" href="#main">Skip to main content</a>
-      <header>
-        <div className="topbar">
-          <Link className="brand" to="/">
-            <span className="brand-mark" aria-hidden="true">ICT</span>
-            <span>IC Technology</span>
-            <span className="brand-company">{company ? (company.brandLogoText ?? company.name) : 'Workspace'}</span>
-          </Link>
-          {context && context.kind !== 'member' ? <span className="badge badge-warning">{context.kind === 'control' ? 'Configuring as IC Technology' : 'Support access'}</span> : null}
-          <span className="spacer" />
-          {options > 1 ? <button type="button" className="link" onClick={() => setSwitching(true)}>Switch company</button> : null}
-          <Link to="/account" className="who">{me?.displayName ?? ''}</Link>
-          <button type="button" className="link" onClick={() => void session.signOut()}>Sign out</button>
-        </div>
-        <div className="brandline" />
-      </header>
-      <div className="layout">
-        <div className="sidenav" data-open={navOpen ? 'true' : 'false'}>
-          <Button className="navtoggle" small aria-expanded={navOpen} aria-controls="site-nav" onClick={() => setNavOpen((open) => !open)}>Menu</Button>
-          <nav id="site-nav" aria-label="Main">
-            <NavGroup title={company ? company.name : 'IC workspace'} items={inCompany ? work : workspace} />
-            <NavGroup title="Administration" items={manage} />
-            <NavGroup title="You" items={[{ to: '/account', label: 'Account and sessions', show: true }]} />
-          </nav>
-        </div>
-        <main className="main" id="main">
-          <div className="inner stack">
-            {session.idleWarning !== null ? (
-              <Banner tone="warning" live>
-                <p>You will be signed out in about {Math.max(1, Math.ceil(session.idleWarning / 60))} minute(s) because the portal has not been used. <button type="button" className="link" onClick={() => void session.stayActive()}>Stay signed in</button></p>
-              </Banner>
-            ) : null}
-            {company && company.state !== 'active' ? <Banner tone="warning"><p>This company is in <strong>{company.state}</strong> state. Requests cannot be raised until it is active.</p></Banner> : null}
-            {children}
+      <div className="app">
+        <header className="rail" data-open={navOpen ? 'true' : 'false'}>
+          <div className="rail-top">
+            <Link className="brand" to="/">
+              <span className="brand-mark" aria-hidden="true">IC</span>
+              <span className="brand-text">
+                <span className="brand-name"><span className="brand-ic">IC</span>Technology</span>
+                <span className="brand-sub">Managed IT &amp; Microsoft 365</span>
+              </span>
+            </Link>
+            <Button className="navtoggle btn-rail" small aria-expanded={navOpen} aria-controls="rail-panel" onClick={() => setNavOpen((open) => !open)}>Menu</Button>
+          </div>
+          <div className="rail-panel" id="rail-panel">
+            <div className="rail-company">
+              <span className="dot" aria-hidden="true" />
+              <span className="grow">
+                <span className="name">{company ? (company.brandLogoText ?? company.name) : 'IC workspace'}</span>
+                <span className="kind">{company ? 'Client portal' : 'All companies you administer'}</span>
+              </span>
+            </div>
+            <nav id="site-nav" className="railnav" aria-label="Main">
+              <NavGroup title={company ? company.name : 'IC workspace'} items={inCompany ? work : workspace} />
+              <NavGroup title="Administration" items={manage} />
+              <NavGroup title="You" items={[{ to: '/account', label: 'Account and sessions', show: true }]} />
+            </nav>
+            <div className="rail-foot">
+              <Link to="/account" className="rail-who who">
+                <span className="avatar" aria-hidden="true">{initials}</span>
+                <span className="grow">
+                  <span className="who-name">{me?.displayName ?? ''}</span>
+                  <span className="who-sub">Your account</span>
+                </span>
+              </Link>
+              <div className="rail-actions">
+                {options > 1 ? <Button small className="btn-rail" onClick={() => setSwitching(true)}>Switch company</Button> : null}
+                <Button small className="btn-rail" onClick={() => void session.signOut()}>Sign out</Button>
+              </div>
+            </div>
+          </div>
+        </header>
+        <main className="content" id="main">
+          <div className="contentbar">
+            <span className="crumb">{company ? <>Working in <strong>{company.name}</strong></> : <>Working in the <strong>IC Technology workspace</strong></>}</span>
+            {context && context.kind !== 'member' ? <span className="badge badge-warning">{context.kind === 'control' ? 'Configuring as IC Technology' : 'Support access'}</span> : null}
+          </div>
+          <div className="main">
+            <div className="inner stack">
+              {session.idleWarning !== null ? (
+                <Banner tone="warning" live>
+                  <p>You will be signed out in about {Math.max(1, Math.ceil(session.idleWarning / 60))} minute(s) because the portal has not been used. <button type="button" className="link" onClick={() => void session.stayActive()}>Stay signed in</button></p>
+                </Banner>
+              ) : null}
+              {company && company.state !== 'active' ? <Banner tone="warning"><p>This company is in <strong>{company.state}</strong> state. Requests cannot be raised until it is active.</p></Banner> : null}
+              {children}
+            </div>
           </div>
         </main>
       </div>

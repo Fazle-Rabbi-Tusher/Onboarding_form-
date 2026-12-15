@@ -3,12 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { applyPreset, fieldLabel, validate, type Answers, type FormSchema } from '@shared/forms.ts';
+import { answerPresent, applyPreset, fieldLabel, validate, walk, type Answers, type FormSchema } from '@shared/forms.ts';
 import { ApiError, api, newKey } from '../lib/api.ts';
-import { KIND_LABEL, describeError, describeField, formatDateTime } from '../lib/format.ts';
+import { KIND_LABEL, describeError, describeField, formatDateTime, formatLocal } from '../lib/format.ts';
 import { useApi } from '../lib/query.ts';
 import { useSession } from '../lib/session.tsx';
-import { FormRenderer, type CatalogueItem } from '../forms/FormRenderer.tsx';
+import { AnswerSummary, FormRenderer, type CatalogueItem } from '../forms/FormRenderer.tsx';
 import { Banner, Button, Card, CheckField, PageHeader, QueryState, SelectField, TextField, useAction } from '../ui/index.tsx';
 
 interface FormsList {
@@ -59,6 +59,31 @@ const TIMING_LABEL: Record<string, { title: string; help: string; time: string; 
   purchase: { title: 'Needed by', help: 'Optional. Leave blank if there is no particular date.', time: '09:00', optional: true },
 };
 
+/** One screen of the guided form: a visible form section, the timing, or the final review. */
+interface Step {
+  id: string;
+  kind: 'section' | 'when' | 'review';
+  title: string;
+  sectionId?: string;
+  headingId: string;
+  fieldIds: string[];
+}
+
+const REVIEW_STEP: Step = { id: 'review', kind: 'review', title: 'Review and submit', headingId: 'review-title', fieldIds: [] };
+
+type StepState = 'done' | 'active' | 'problem' | 'todo';
+
+const STEP_STATE_TEXT: Record<StepState, string> = {
+  done: 'Done', active: 'Current step', problem: 'Needs attention', todo: 'Not started',
+};
+
+interface FocusRequest {
+  target: 'heading' | 'summary' | 'field';
+  headingId?: string;
+  fieldId?: string;
+  n: number;
+}
+
 function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetail | null; kind: string }) {
   const session = useSession();
   const navigate = useNavigate();
@@ -84,6 +109,13 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
   const [preset, setPreset] = useState('');
   const intent = useRef<{ key: string; payload: string } | null>(null);
   const summary = useRef<HTMLDivElement>(null);
+  // Which step is showing. The index is a fallback for when the step's section is hidden
+  // by a later change of answer.
+  const [at, setAt] = useState<{ id: string; index: number }>({ id: '', index: 0 });
+  // The furthest step reached; steps up to here can be opened from the stepper. A saved
+  // draft has already been through the form, so every step is open.
+  const [reached, setReached] = useState(draft ? Number.MAX_SAFE_INTEGER : 0);
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
 
   const effectiveLocal = date ? `${date}T${time || '00:00'}` : '';
 
@@ -146,8 +178,98 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
     ...(!immediate && effectiveLocal && offset ? { offset } : {}),
   });
 
+  // Steps follow the form: one per section that has something visible, then timing, then review.
+  const walked = useMemo(() => walk(schema, answers), [schema, answers]);
+  const allIssues = useMemo(() => validate(schema, answers).issues, [schema, answers]);
+  const steps = useMemo<Step[]>(() => {
+    const list: Step[] = [];
+    for (const section of schema.sections) {
+      const fieldIds = walked.states.filter((state) => state.section.id === section.id && state.visible).map((state) => state.field.id);
+      if (fieldIds.length === 0) continue;
+      list.push({ id: `section:${section.id}`, kind: 'section', title: section.title, sectionId: section.id, headingId: `section-${section.id}`, fieldIds });
+    }
+    list.push({ id: 'when', kind: 'when', title: timing.title, headingId: 'timing-title', fieldIds: ['timing'] });
+    list.push(REVIEW_STEP);
+    return list;
+  }, [schema, walked, timing.title]);
+  const found = steps.findIndex((step) => step.id === at.id);
+  const index = found >= 0 ? found : Math.min(at.index, steps.length - 1);
+  const step = steps[index] ?? REVIEW_STEP;
+  const whenIndex = steps.findIndex((item) => item.kind === 'when');
+  const stepOfField = (fieldId: string): number => steps.findIndex((item) => item.fieldIds.includes(fieldId));
+
+  useEffect(() => {
+    if (!focusRequest) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      if (focusRequest.target === 'summary' && summary.current) {
+        summary.current.focus();
+        return;
+      }
+      if (focusRequest.target === 'field' && focusRequest.fieldId) {
+        const control = document.getElementById(`field-${focusRequest.fieldId}`)?.querySelector<HTMLElement>('input, select, textarea, button');
+        if (control) {
+          control.focus();
+          return;
+        }
+      }
+      if (focusRequest.headingId) document.getElementById(focusRequest.headingId)?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusRequest]);
+
+  const goTo = (target: number, focus: Omit<FocusRequest, 'n' | 'headingId'> = { target: 'heading' }): void => {
+    const bounded = Math.max(0, Math.min(target, steps.length - 1));
+    const next = steps[bounded];
+    if (!next) return;
+    setAt({ id: next.id, index: bounded });
+    setReached((current) => Math.max(current, bounded));
+    setFocusRequest((current) => ({ ...focus, headingId: next.headingId, n: (current?.n ?? 0) + 1 }));
+  };
+
   const showProblems = (): void => {
-    window.requestAnimationFrame(() => summary.current?.focus());
+    setFocusRequest((current) => ({ target: 'summary', n: (current?.n ?? 0) + 1 }));
+  };
+
+  const whenProblemNow = (): string | null => {
+    let problem: string | null = null;
+    if (!immediate && !effectiveLocal && !timing.optional) problem = 'required';
+    if (!immediate && check && check.status !== 'ok') problem = `time_${check.status}`;
+    return problem;
+  };
+
+  // Continue checks only this step's questions; the full check still runs at submission.
+  const continueStep = (): void => {
+    if (step.kind === 'section') {
+      const ids = new Set(step.fieldIds);
+      const here: Record<string, string> = {};
+      for (const issue of validate(schema, answers).issues) {
+        if (ids.has(issue.field)) here[issue.field] ??= issue.code;
+      }
+      setErrors((current) => {
+        const next: Record<string, string> = {};
+        for (const [fieldId, code] of Object.entries(current)) if (!ids.has(fieldId)) next[fieldId] = code;
+        return { ...next, ...here };
+      });
+      if (Object.keys(here).length > 0) {
+        showProblems();
+        return;
+      }
+    } else if (step.kind === 'when') {
+      const problem = whenProblemNow();
+      setTimeError(problem);
+      if (problem) {
+        showProblems();
+        return;
+      }
+    }
+    goTo(index + 1);
+  };
+
+  /** After a failed submission, open the first step that has a problem and show the list. */
+  const jumpToProblems = (fieldErrors: Record<string, string>, timeProblem: boolean): void => {
+    const first = steps.findIndex((item) => item.kind === 'section' && item.fieldIds.some((id) => id in fieldErrors));
+    const target = first >= 0 ? first : timeProblem && whenIndex >= 0 ? whenIndex : index;
+    goTo(target, { target: 'summary' });
   };
 
   const saveDraft = useAction(async () => {
@@ -173,7 +295,7 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
     setFormErrors([]);
     setTimeError(whenProblem);
     if (issues.length > 0 || whenProblem) {
-      showProblems();
+      jumpToProblems(found, whenProblem !== null);
       return;
     }
     const payload = { kind, formId: detail.form.id, formVersion: detail.form.version, answers: clean, ...(saved ? { draftId: saved.id } : {}), ...timingPayload() };
@@ -190,8 +312,10 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
       if (error instanceof ApiError && error.status === 422 && error.fields.length > 0) {
         const fromServer: Record<string, string> = {};
         const general: string[] = [];
+        let timeFromServer = false;
         for (const item of error.fields) {
           if (item.field === '_time') {
+            timeFromServer = true;
             setTimeError(item.code);
             if (item.offsets?.length) setCheck({ status: 'ambiguous', offsets: item.offsets });
           } else if (item.field === '_form') general.push(item.code);
@@ -199,7 +323,7 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
         }
         setErrors(fromServer);
         setFormErrors(general);
-        showProblems();
+        jumpToProblems(fromServer, timeFromServer);
         return;
       }
       throw error;
@@ -209,7 +333,7 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
   if (done) {
     return (
       <>
-        <PageHeader title="Request saved" />
+        <PageHeader title="Request saved" eyebrow={KIND_LABEL[kind]} />
         <Card>
           <p className="saved" role="status">Saved · {done.reference} · Awaiting approval</p>
           {kind === 'offboard' ? (
@@ -232,103 +356,232 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
   const problemCount = Object.keys(errors).length + formErrors.length + (timeError ? 1 : 0);
   const busy = submit.busy || saveDraft.busy;
 
+  // Progress: required questions that are currently shown, plus the date when it is needed.
+  const requiredStates = walked.states.filter((state) => state.required && state.field.type !== 'info');
+  let total = requiredStates.length;
+  let have = requiredStates.filter((state) => answerPresent(walked.clean[state.field.id])).length;
+  if (!timing.optional) {
+    total += 1;
+    if (immediate || effectiveLocal) have += 1;
+  }
+  const pct = total === 0 ? 100 : Math.round((have / total) * 100);
+
+  const stateOf = (item: Step, at: number): StepState => {
+    if (at === index) return 'active';
+    if (item.kind === 'section' && item.fieldIds.some((id) => id in errors)) return 'problem';
+    if (item.kind === 'when' && timeError) return 'problem';
+    if (at > reached || item.kind === 'review') return 'todo';
+    if (item.kind === 'section') return allIssues.some((issue) => item.fieldIds.includes(issue.field)) ? 'todo' : 'done';
+    return whenProblemNow() === null ? 'done' : 'todo';
+  };
+
+  const progress = (
+    <span className="stepper-progress">
+      <svg className="ring" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
+        <circle className="ring-track" cx="18" cy="18" r="15.9155" />
+        {pct > 0 ? <circle className="ring-fill" cx="18" cy="18" r="15.9155" pathLength={100} strokeDasharray={`${pct} 100`} /> : null}
+      </svg>
+      <span className="txt">
+        <span className="pct">{pct}%</span>
+        <span className="of">{total === 0 ? 'No required details' : `${have} of ${total} required details`}</span>
+      </span>
+    </span>
+  );
+
+  const stepList = (
+    <ol className="stepper-list">
+      {steps.map((item, position) => {
+        const state = stateOf(item, position);
+        return (
+          <li key={item.id} data-state={state}>
+            <button
+              type="button" className="stepper-item" aria-current={position === index ? 'step' : undefined}
+              disabled={position > reached || busy} onClick={() => goTo(position)}
+            >
+              <span className="stepper-num" aria-hidden="true">{state === 'done' ? '✓' : state === 'problem' ? '!' : position + 1}</span>
+              <span>
+                <span className="sr-only">Step {position + 1}: </span>
+                <span className="stepper-title">{item.title}</span>
+                <span className="stepper-state">{STEP_STATE_TEXT[state]}</span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+
+  const productName = (id: string): string => catalogue.find((item) => item.id === id)?.name ?? 'Unknown product';
+  const whenText = immediate
+    ? 'Immediately: treated as urgent'
+    : effectiveLocal
+      ? (check?.status === 'ok' && check.instant ? formatDateTime(check.instant, detail.timeZone) : formatLocal(effectiveLocal, detail.timeZone))
+      : timing.optional ? 'No particular date' : 'Not set yet';
+
   return (
     <>
-      <PageHeader title={schema.title ?? detail.form.name}>{schema.intro}</PageHeader>
+      <PageHeader title={schema.title ?? detail.form.name} eyebrow={KIND_LABEL[kind]}>{schema.intro}</PageHeader>
       {draft?.stale ? <Banner tone="warning"><p>This form was updated after your draft was saved. Your answers were kept where the questions still exist. Check each section before submitting.</p></Banner> : null}
-      <form className="stack" noValidate onSubmit={(event) => {
-        event.preventDefault();
-        void submit.run();
-      }}>
-        <div ref={summary} tabIndex={-1}>
-          {problemCount > 0 ? (
-            <Banner tone="danger" title={`${problemCount} thing${problemCount === 1 ? '' : 's'} to fix before this can be submitted`}>
-              <ul>
-                {Object.entries(errors).map(([fieldId, code]) => (
-                  <li key={fieldId}><a href={`#field-${fieldId}`}>{fieldLabel(schema, fieldId)}</a>: {describeField(code)}</li>
-                ))}
-                {timeError ? <li><a href="#field-timing">{timing.title}</a>: {describeField(timeError)}</li> : null}
-                {formErrors.map((code) => <li key={code}>{describeField(code)}</li>)}
-              </ul>
-            </Banner>
+      <div className="wizard">
+        <nav className="stepper" aria-label="Request steps">
+          <div className="stepper-full">
+            {progress}
+            {stepList}
+          </div>
+          <details className="stepper-compact">
+            <summary>
+              {progress}
+              <span className="sr-only">Step {index + 1} of {steps.length}: {step.title}</span>
+            </summary>
+            {stepList}
+          </details>
+        </nav>
+
+        <form className="wizard-body stack" noValidate onSubmit={(event) => {
+          event.preventDefault();
+          if (step.kind === 'review') void submit.run();
+          else continueStep();
+        }}>
+          <div ref={summary} tabIndex={-1}>
+            {problemCount > 0 ? (
+              <Banner tone="danger" title={`${problemCount} thing${problemCount === 1 ? '' : 's'} to fix before this can be submitted`}>
+                <ul>
+                  {Object.entries(errors).map(([fieldId, code]) => (
+                    <li key={fieldId}><a href={`#field-${fieldId}`} onClick={(event) => {
+                      const target = stepOfField(fieldId);
+                      if (target < 0) return;
+                      event.preventDefault();
+                      goTo(target, { target: 'field', fieldId });
+                    }}>{fieldLabel(schema, fieldId)}</a>: {describeField(code)}</li>
+                  ))}
+                  {timeError ? <li><a href="#field-timing" onClick={(event) => {
+                    if (whenIndex < 0) return;
+                    event.preventDefault();
+                    goTo(whenIndex, { target: 'field', fieldId: 'timing' });
+                  }}>{timing.title}</a>: {describeField(timeError)}</li> : null}
+                  {formErrors.map((code) => <li key={code}>{describeField(code)}</li>)}
+                </ul>
+              </Banner>
+            ) : null}
+          </div>
+
+          <p className="stepcount">Step <strong>{index + 1}</strong> of {steps.length}</p>
+
+          {index === 0 && step.kind === 'section' && schema.presets && schema.presets.length > 0 ? (
+            <section className="formsection stack-s">
+              <h2>Position profile</h2>
+              <SelectField
+                label="Start from a position profile" value={preset} placeholder="No profile"
+                help="Fills in the usual software and access for that position. You can change anything afterwards."
+                options={schema.presets.map((item) => ({ value: item.id, label: item.label }))}
+                onChange={(value) => {
+                  setPreset(value);
+                  if (value) {
+                    setAnswers((current) => applyPreset(schema, current, value));
+                    setDirty(true);
+                  }
+                }}
+              />
+            </section>
           ) : null}
-        </div>
 
-        {schema.presets && schema.presets.length > 0 ? (
-          <section className="formsection stack-s">
-            <h2>Position profile</h2>
-            <SelectField
-              label="Start from a position profile" value={preset} placeholder="No profile"
-              help="Fills in the usual software and access for that position. You can change anything afterwards."
-              options={schema.presets.map((item) => ({ value: item.id, label: item.label }))}
-              onChange={(value) => {
-                setPreset(value);
-                if (value) {
-                  setAnswers((current) => applyPreset(schema, current, value));
-                  setDirty(true);
-                }
-              }}
-            />
-          </section>
-        ) : null}
-
-        <FormRenderer schema={schema} answers={answers} errors={errors} catalogue={catalogue} canSearchEmployees={detail.canSearchEmployees} disabled={busy} onChange={change} />
-
-        <section className="formsection stack" id="field-timing" aria-labelledby="timing-title">
-          <h2 id="timing-title">{timing.title}</h2>
-          <p className="muted">{timing.help} Times are in {detail.timeZone.replace(/_/g, ' ')} time.</p>
-          {kind === 'offboard' ? (
-            <CheckField
-              label="Leaving immediately: treat as urgent" checked={immediate} disabled={busy}
-              help="Uses the time the server receives this request. IC Technology is alerted straight away."
-              onChange={(value) => {
-                setImmediate(value);
-                setDirty(true);
-                setTimeError(null);
-              }}
-            />
+          {step.kind === 'section' && step.sectionId ? (
+            <FormRenderer schema={schema} answers={answers} errors={errors} catalogue={catalogue} canSearchEmployees={detail.canSearchEmployees} disabled={busy} onlySection={step.sectionId} onChange={change} />
           ) : null}
-          {immediate ? (
-            <Banner tone="warning" title="Submitting this form does not disconnect anyone">
-              <p>It records the request and alerts IC Technology. {session.me?.company?.emergencyProcedure ?? 'For an urgent cutoff also phone IC Technology.'}</p>
-            </Banner>
-          ) : (
-            <div className="grid-3">
-              <TextField label="Date" type="date" value={date} required={!timing.optional} disabled={busy} error={timeError ? describeField(timeError) : null} onChange={(value) => {
-                setDate(value);
-                setOffset(null);
-                setDirty(true);
-              }} />
-              <TextField label="Time" type="time" value={time} disabled={busy} onChange={(value) => {
-                setTime(value);
-                setOffset(null);
-                setDirty(true);
-              }} />
-            </div>
-          )}
-          {!immediate && check?.status === 'ambiguous' && check.offsets ? (
-            <SelectField
-              label="This time happens twice that day. Which one do you mean?" value={offset ?? ''} placeholder="Choose…" required
-              options={check.offsets.map((value, index) => ({ value, label: `${index === 0 ? 'The first' : 'The second'} (UTC${value})` }))}
-              onChange={(value) => setOffset(value || null)}
-            />
-          ) : null}
-          {!immediate && check?.status === 'nonexistent' ? <Banner tone="danger"><p>{describeField('time_nonexistent')}</p></Banner> : null}
-          {!immediate && check?.status === 'ok' && check.instant ? <p className="muted small" role="status">Understood as {formatDateTime(check.instant, detail.timeZone)} (UTC{check.offset}).</p> : null}
-        </section>
 
-        {submit.error ? <Banner tone="danger"><p>{describeError(submit.error)}</p></Banner> : null}
-        {saveDraft.error ? <Banner tone="danger"><p>{describeError(saveDraft.error)}</p></Banner> : null}
-        <div className="sticky-actions row row-between">
-          <span className="muted small" role="status">
-            {savedAt ? `Draft saved ${formatDateTime(savedAt, detail.timeZone)}.` : saved ? 'Editing a saved draft.' : 'Not saved yet.'}{dirty ? ' You have unsaved changes.' : ''}
-          </span>
-          <span className="row">
-            {session.can('draft.manage') ? <Button busy={saveDraft.busy} disabled={submit.busy} onClick={() => void saveDraft.run()}>Save draft</Button> : null}
-            <Button type="submit" variant="primary" busy={submit.busy} disabled={saveDraft.busy}>Submit for approval</Button>
-          </span>
-        </div>
-      </form>
+          {step.kind === 'when' ? (
+            <section className="formsection stack" id="field-timing" aria-labelledby="timing-title">
+              <h2 id="timing-title" tabIndex={-1}>{timing.title}</h2>
+              <p className="muted">{timing.help} Times are in {detail.timeZone.replace(/_/g, ' ')} time.</p>
+              {kind === 'offboard' ? (
+                <CheckField
+                  label="Leaving immediately: treat as urgent" checked={immediate} disabled={busy}
+                  help="Uses the time the server receives this request. IC Technology is alerted straight away."
+                  onChange={(value) => {
+                    setImmediate(value);
+                    setDirty(true);
+                    setTimeError(null);
+                  }}
+                />
+              ) : null}
+              {immediate ? (
+                <Banner tone="warning" title="Submitting this form does not disconnect anyone">
+                  <p>It records the request and alerts IC Technology. {session.me?.company?.emergencyProcedure ?? 'For an urgent cutoff also phone IC Technology.'}</p>
+                </Banner>
+              ) : (
+                <div className="grid-3">
+                  <TextField label="Date" type="date" value={date} required={!timing.optional} disabled={busy} error={timeError ? describeField(timeError) : null} onChange={(value) => {
+                    setDate(value);
+                    setOffset(null);
+                    setDirty(true);
+                  }} />
+                  <TextField label="Time" type="time" value={time} disabled={busy} onChange={(value) => {
+                    setTime(value);
+                    setOffset(null);
+                    setDirty(true);
+                  }} />
+                </div>
+              )}
+              {!immediate && check?.status === 'ambiguous' && check.offsets ? (
+                <SelectField
+                  label="This time happens twice that day. Which one do you mean?" value={offset ?? ''} placeholder="Choose…" required
+                  options={check.offsets.map((value, position) => ({ value, label: `${position === 0 ? 'The first' : 'The second'} (UTC${value})` }))}
+                  onChange={(value) => setOffset(value || null)}
+                />
+              ) : null}
+              {!immediate && check?.status === 'nonexistent' ? <Banner tone="danger"><p>{describeField('time_nonexistent')}</p></Banner> : null}
+              {!immediate && check?.status === 'ok' && check.instant ? <p className="muted small" role="status">Understood as {formatDateTime(check.instant, detail.timeZone)} (UTC{check.offset}).</p> : null}
+            </section>
+          ) : null}
+
+          {step.kind === 'review' ? (
+            <section className="formsection stack" aria-labelledby="review-title">
+              <h2 id="review-title" tabIndex={-1}>Check your answers</h2>
+              <p className="muted">Nothing is sent until you choose Submit for approval. Use Edit to change a section; your other answers are kept.</p>
+              {steps.map((item, position) => {
+                if (item.kind !== 'section') return null;
+                const section = schema.sections.find((entry) => entry.id === item.sectionId);
+                if (!section) return null;
+                const answered = section.fields.some((field) => field.type !== 'info' && field.id in walked.clean);
+                return (
+                  <div key={item.id} className="reviewblock">
+                    {answered
+                      ? <AnswerSummary schema={{ ...schema, sections: [section] }} answers={walked.clean} productName={productName} />
+                      : <><h3>{section.title}</h3><p className="muted">No answers given.</p></>}
+                    <div className="reviewedit">
+                      <Button small variant="quiet" disabled={busy} onClick={() => goTo(position)}>Edit<span className="sr-only"> {section.title}</span></Button>
+                    </div>
+                  </div>
+                );
+              })}
+              <div className="reviewblock">
+                <h3>{timing.title}</h3>
+                <p>{whenText}</p>
+                {whenIndex >= 0 ? (
+                  <div className="reviewedit">
+                    <Button small variant="quiet" disabled={busy} onClick={() => goTo(whenIndex)}>Edit<span className="sr-only"> {timing.title}</span></Button>
+                  </div>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+
+          {submit.error ? <Banner tone="danger"><p>{describeError(submit.error)}</p></Banner> : null}
+          {saveDraft.error ? <Banner tone="danger"><p>{describeError(saveDraft.error)}</p></Banner> : null}
+          <div className="stepnav">
+            <span className="muted small" role="status">
+              {savedAt ? `Draft saved ${formatDateTime(savedAt, detail.timeZone)}.` : saved ? 'Editing a saved draft.' : 'Not saved yet.'}{dirty ? ' You have unsaved changes.' : ''}
+            </span>
+            <span className="row">
+              {index > 0 ? <Button className="btn-back" disabled={busy} onClick={() => goTo(index - 1)}>Back</Button> : null}
+              {session.can('draft.manage') ? <Button busy={saveDraft.busy} disabled={submit.busy} onClick={() => void saveDraft.run()}>Save draft</Button> : null}
+              {step.kind === 'review'
+                ? <Button type="submit" variant="primary" busy={submit.busy} disabled={saveDraft.busy}>Submit for approval</Button>
+                : <Button type="submit" variant="primary" className="btn-arrow" disabled={busy}>Continue</Button>}
+            </span>
+          </div>
+        </form>
+      </div>
     </>
   );
 }

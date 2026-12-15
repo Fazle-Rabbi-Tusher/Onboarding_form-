@@ -20,10 +20,25 @@ function Frame({ title, children }: { title: string; children: ReactNode }) {
   }, [title]);
   return (
     <div className="authwrap">
-      <main className="grow" id="main">
-        <div className="authbrand card narrow authcard-head">
-          <span className="brand-mark" aria-hidden="true">ICT</span> IC Technology client portal
+      <header className="authhero">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">IC</span>
+          <span className="brand-text">
+            <span className="brand-name"><span className="brand-ic">IC</span>Technology</span>
+            <span className="brand-sub">Managed IT &amp; Microsoft 365</span>
+          </span>
         </div>
+        <div className="authintro">
+          <p className="authtitle">Client portal</p>
+          <p>Raise and follow new starter, leaver, access and licence requests. Every request is checked and actioned by IC Technology.</p>
+        </div>
+        <ul className="authpoints">
+          <li>Requests are approved before anything changes.</li>
+          <li>Each step is confirmed here as it is done.</li>
+        </ul>
+        <p className="authfoot">IC Technology client portal</p>
+      </header>
+      <main className="authmain grow" id="main">
         <div className="authcard card narrow stack">
           <h1>{title}</h1>
           {children}

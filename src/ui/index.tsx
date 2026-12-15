@@ -57,13 +57,14 @@ export function ErrorNote({ error }: { error: unknown }) {
   return <Banner tone="danger"><p>{describeError(error)}</p></Banner>;
 }
 
-export function PageHeader({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, children, actions, eyebrow }: { title: string; children?: ReactNode; actions?: ReactNode; eyebrow?: string }) {
   useEffect(() => {
     document.title = `${title} · IC Technology client portal`;
   }, [title]);
   return (
     <div className="pagehead">
       <div>
+        {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
         <h1 tabIndex={-1} id="page-title">{title}</h1>
         {children ? <p>{children}</p> : null}
       </div>

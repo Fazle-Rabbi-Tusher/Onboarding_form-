@@ -43,8 +43,10 @@ down.
    settings.
 5. Netlify: connect the repository, set the variables named in `.env.example` with scope
    *Functions*, enable the custom domain with HSTS. `PORTAL_OUTBOUND_MODE=mock`.
-6. Deploy the worker Edge Function with JWT verification as documented in the function,
-   and set its secrets.
+6. Deploy the worker Edge Function and set its secrets. It accepts only a POST carrying
+   the shared bearer secret (`WORKER_SHARED_SECRET`); it has no public behaviour. The Edge
+   entry has been type-checked but not executed (no Deno runtime in the build
+   environment): run it in staging first.
 7. Scheduler: add two Vault secrets, `portal_worker_url` and `portal_worker_secret`
    (32+ random characters, the same value as the worker's `WORKER_SHARED_SECRET`). Until
    both exist the scheduled jobs do nothing, so a fresh or restored database never sends
