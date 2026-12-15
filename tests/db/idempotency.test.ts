@@ -58,7 +58,7 @@ describe('A15 the same key with a different payload is a conflict', () => {
     await expectApiError(submitWith(requester, k, { ...payload('Original'), effectiveLocal: localInDays(9) }), 409, 'idempotency_mismatch');
     expect(await requestCount()).toBe(before);
     const stored = await sql<{ answers: { answers?: { firstName?: string } } }>('select answers from portal.request_revisions where request_id = $1', [first.id]);
-    expect(JSON.stringify(stored[0].answers)).toContain('Original');
+    expect(JSON.stringify(stored[0]!.answers)).toContain('Original');
   });
 
   it('a malformed or missing key is refused before any work', async () => {

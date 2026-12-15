@@ -171,11 +171,11 @@ begin
   if p_payload ? 'emergencyProcedure' and length(coalesce(p_payload ->> 'emergencyProcedure', '')) > 600 then
     perform portal_private.fail(422, 'validation', 'emergencyProcedure');
   end if;
-  if p_payload ? 'urgentAckMinutes' and ((p_payload ->> 'urgentAckMinutes') !~ '^[0-9]{1,3}$'
+  if p_payload ? 'urgentAckMinutes' and (coalesce(p_payload ->> 'urgentAckMinutes', '') !~ '^[0-9]{1,3}$'
       or (p_payload ->> 'urgentAckMinutes')::integer not between 5 and 240) then
     perform portal_private.fail(422, 'validation', 'urgentAckMinutes');
   end if;
-  if p_payload ? 'stockFreshnessDays' and ((p_payload ->> 'stockFreshnessDays') !~ '^[0-9]{1,3}$'
+  if p_payload ? 'stockFreshnessDays' and (coalesce(p_payload ->> 'stockFreshnessDays', '') !~ '^[0-9]{1,3}$'
       or (p_payload ->> 'stockFreshnessDays')::integer not between 1 and 366) then
     perform portal_private.fail(422, 'validation', 'stockFreshnessDays');
   end if;
@@ -1528,7 +1528,7 @@ declare
 begin
   perform portal_private.require_perm(v_ctx, 'stock.reconcile');
   perform portal_private.require_fresh_step_up(v_ctx);
-  if (p_payload ->> 'fileHash') !~ '^[0-9a-f]{64}$' then
+  if coalesce(p_payload ->> 'fileHash', '') !~ '^[0-9a-f]{64}$' then
     perform portal_private.fail(422, 'validation', 'fileHash');
   end if;
   v_hash := decode(p_payload ->> 'fileHash', 'hex');

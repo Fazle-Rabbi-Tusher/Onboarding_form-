@@ -1366,7 +1366,7 @@ declare
   v_id uuid;
 begin
   perform portal_private.require_fresh_step_up(v_ctx);
-  if (p_payload ->> 'hours') !~ '^[0-9]{1,2}$' then
+  if coalesce(p_payload ->> 'hours', '') !~ '^[0-9]{1,2}$' then
     perform portal_private.fail(422, 'validation', 'hours');
   end if;
   v_hours := (p_payload ->> 'hours')::integer;

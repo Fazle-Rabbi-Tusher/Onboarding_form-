@@ -228,7 +228,7 @@ export async function expectApiError(promise: Promise<unknown>, status: number, 
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
     if (error.status !== status || (code !== undefined && error.code !== code) || (detail !== undefined && error.detail !== detail)) {
-      throw new Error(`expected ${status} ${code ?? ''} ${detail ?? ''} but got ${error.message}`);
+      throw new Error(`expected ${status} ${code ?? ''} ${detail ?? ''} but got ${error.message}`, { cause: error });
     }
     return error;
   }
@@ -786,7 +786,7 @@ export async function sweep(
         const value = await callAs<unknown>(role, claims, call.text, call.params);
         out.push({ fn: f.name, status: null, code: null, value });
       } catch (error) {
-        if (!(error instanceof ApiError)) throw new Error(`${f.schema}.${f.name}: ${String(error)}`);
+        if (!(error instanceof ApiError)) throw new Error(`${f.schema}.${f.name}: ${String(error)}`, { cause: error });
         out.push({ fn: f.name, status: error.status, code: error.code });
       }
     }

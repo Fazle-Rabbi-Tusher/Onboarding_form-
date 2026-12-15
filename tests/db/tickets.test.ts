@@ -15,17 +15,17 @@ async function setup(mode: 'on_approval' | 'on_submission') {
 
 const link = async (requestId: string) =>
   (await sql<{ state: string; pending_marker: boolean; external_ref: string | null }>(
-    'select state, pending_marker, external_ref from portal.ticket_links where request_id = $1', [requestId]))[0];
+    'select state, pending_marker, external_ref from portal.ticket_links where request_id = $1', [requestId]))[0]!;
 
 async function approvedWithQueuedTicket() {
   const s = await setup('on_approval');
   const r = await submit(s.requester, s.w, 'onboard', onboardAnswers(null));
   await decide(s.approver, r.id, 'approve', 1);
-  const event = (await outbox(s.w.company, 'ticket.create', r.id))[0];
+  const event = (await outbox(s.w.company, 'ticket.create', r.id))[0]!;
   return { ...s, r, event };
 }
 
-const reap = (w: World) => workerScoped(['' + w.company], 'reap', [10]);
+const reap = (w: World) => workerScoped([w.company], 'reap', [10]);
 const expireLease = (id: string) => sql("update portal.outbox_events set lease_until = now() - interval '1 minute' where id = $1", [id]);
 const makeAvailable = (id: string) => sql("update portal.outbox_events set available_at = now() - interval '1 second' where id = $1", [id]);
 
@@ -42,14 +42,14 @@ describe('A16 ticket mode: on approval', () => {
     const { w, requester, approver } = await setup('on_approval');
     const r = await submit(requester, w, 'onboard', onboardAnswers(null));
     await decide(approver, r.id, 'approve', 1);
-    const [event] = await outbox(w.company, 'ticket.create', r.id);
+    const event = (await outbox(w.company, 'ticket.create', r.id))[0]!;
     expect(event).toMatchObject({ action: 'create', state: 'pending' });
     expect(await link(r.id)).toMatchObject({ state: 'queued', pending_marker: false });
     const claimed = await mustClaim(w.company, event.id);
     const sent = await deliverTicket(claimed);
     expect(sent.begun.ticket).toMatchObject({ pending: false, state: 'approved', reference: r.reference });
     expect(sent.externalRef).toBeTruthy();
-    expect((await outbox(w.company, 'ticket.create', r.id))[0].state).toBe('delivered');
+    expect((await outbox(w.company, 'ticket.create', r.id))[0]!.state).toBe('delivered');
     expect(await link(r.id)).toMatchObject({ state: 'linked', external_ref: sent.externalRef });
   });
 });
@@ -59,7 +59,7 @@ describe('A16 ticket mode: on submission', () => {
     const { w, requester } = await setup('on_submission');
     const r = await submit(requester, w, 'onboard', onboardAnswers(null));
     expect(r.ticketState).toBe('queued');
-    const [event] = await outbox(w.company, 'ticket.create', r.id);
+    const event = (await outbox(w.company, 'ticket.create', r.id))[0]!;
     expect(event).toMatchObject({ action: 'create_pending', state: 'pending' });
     expect(await link(r.id)).toMatchObject({ state: 'queued', pending_marker: true });
   });
@@ -67,14 +67,14 @@ describe('A16 ticket mode: on submission', () => {
   it('describes the request as pending while it is unapproved, then updates the same ticket after approval', async () => {
     const { w, requester, approver } = await setup('on_submission');
     const r = await submit(requester, w, 'onboard', onboardAnswers(null));
-    const created = await deliverTicket(await mustClaim(w.company, (await outbox(w.company, 'ticket.create', r.id))[0].id));
+    const created = await deliverTicket(await mustClaim(w.company, (await outbox(w.company, 'ticket.create', r.id))[0]!.id));
     expect(created.begun.ticket).toMatchObject({ pending: true, state: 'submitted', action: 'create_pending' });
     expect(await link(r.id)).toMatchObject({ state: 'linked', pending_marker: true });
 
     await decide(approver, r.id, 'approve', 1);
     // No second ticket: an update to the existing one is queued behind the create.
     expect(await outbox(w.company, 'ticket.create', r.id)).toHaveLength(1);
-    const [update] = await outbox(w.company, 'ticket.update', r.id);
+    const update = (await outbox(w.company, 'ticket.update', r.id))[0]!;
     expect(update).toMatchObject({ action: 'approved', state: 'pending' });
     const sent = await deliverTicket(await mustClaim(w.company, update.id));
     expect(sent.begun.ticket).toMatchObject({ pending: false, state: 'approved', externalRef: created.externalRef });
@@ -85,8 +85,8 @@ describe('A16 ticket mode: on submission', () => {
     const { w, requester, approver } = await setup('on_submission');
     const r = await submit(requester, w, 'onboard', onboardAnswers(null));
     await decide(approver, r.id, 'approve', 1);
-    const [create] = await outbox(w.company, 'ticket.create', r.id);
-    const [update] = await outbox(w.company, 'ticket.update', r.id);
+    const create = (await outbox(w.company, 'ticket.create', r.id))[0]!;
+    const update = (await outbox(w.company, 'ticket.update', r.id))[0]!;
     expect(update.stream).toBe(create.stream);
     expect(await claimEvent(w.company, update.id)).toBeNull();
     const c = await mustClaim(w.company, create.id);
@@ -104,7 +104,7 @@ describe('A16 outbox transitions under lease and fence', () => {
     expect(c.fence).toBe(1);
     expect((await outbox(w.company, 'ticket.create'))[0]).toMatchObject({ state: 'claimed', fence: '1', attempts: 1 });
     await deliverTicket(c);
-    expect((await outbox(w.company, 'ticket.create'))[0].state).toBe('delivered');
+    expect((await outbox(w.company, 'ticket.create'))[0]!.state).toBe('delivered');
   });
 
   it('a claimed event cannot be claimed again by another worker', async () => {
@@ -120,7 +120,7 @@ describe('A16 outbox transitions under lease and fence', () => {
     const c = await mustClaim(w.company, event.id);
     expect(await worker('begin', [c.id, c.fence + 1, {}])).toEqual({ action: 'lost' });
     expect(await worker('complete', [c.id, c.fence + 1, 'delivered', { externalRef: 'FORGED' }])).toEqual({ applied: false });
-    expect((await outbox(w.company, 'ticket.create'))[0].state).toBe('claimed');
+    expect((await outbox(w.company, 'ticket.create'))[0]!.state).toBe('claimed');
   });
 
   it('after a lease runs out and the event is claimed again, the old holder is fenced off', async () => {
@@ -135,7 +135,7 @@ describe('A16 outbox transitions under lease and fence', () => {
 
     expect((await begin(stale)).action).toBe('lost');
     expect(await finish(stale, 'delivered', { externalRef: 'STALE-1' })).toEqual({ applied: false });
-    expect((await outbox(w.company, 'ticket.create'))[0].state).toBe('claimed');
+    expect((await outbox(w.company, 'ticket.create'))[0]!.state).toBe('claimed');
     expect((await link(r.id)).external_ref).toBeNull();
 
     const sent = await deliverTicket(current);
@@ -150,7 +150,7 @@ describe('A16 outbox transitions under lease and fence', () => {
     expect((await begin(c)).action).toBe('send');
     await expireLease(event.id);
     expect(await reap(w)).toMatchObject({ unknown: 1, retried: 0 });
-    expect((await outbox(w.company, 'ticket.create'))[0].state).toBe('unknown');
+    expect((await outbox(w.company, 'ticket.create'))[0]!.state).toBe('unknown');
     expect((await link(r.id)).state).toBe('needs_review');
     // The old holder cannot commit, and the event is not offered to another worker as a plain retry.
     expect(await finish(c, 'delivered', { externalRef: 'LATE-1' })).toEqual({ applied: false });
@@ -169,7 +169,7 @@ describe('A16 outbox transitions under lease and fence', () => {
     const c = await mustClaim(w.company, event.id);
     await begin(c);
     expect(await finish(c, 'retry', { errorCode: 'http_503' })).toMatchObject({ applied: true, state: 'pending' });
-    const row = (await outbox(w.company, 'ticket.create'))[0];
+    const row = (await outbox(w.company, 'ticket.create'))[0]!;
     expect(row).toMatchObject({ state: 'pending', last_error_code: 'http_503', attempts: 1 });
     expect(row.available_in).toBeGreaterThan(0);
     expect(await claimEvent(w.company, event.id)).toBeNull();
@@ -179,7 +179,7 @@ describe('A16 outbox transitions under lease and fence', () => {
     const { w, event } = await approvedWithQueuedTicket();
     const c = await mustClaim(w.company, event.id);
     await expect(finish(c, 'bogus')).rejects.toMatchObject({ status: 422 });
-    expect((await outbox(w.company, 'ticket.create'))[0].state).toBe('claimed');
+    expect((await outbox(w.company, 'ticket.create'))[0]!.state).toBe('claimed');
   });
 
   it('a delivered event cannot be committed a second time', async () => {
@@ -187,6 +187,6 @@ describe('A16 outbox transitions under lease and fence', () => {
     const c = await mustClaim(w.company, event.id);
     await deliverTicket(c);
     expect(await finish(c, 'failed', { errorCode: 'late' })).toEqual({ applied: false });
-    expect((await outbox(w.company, 'ticket.create'))[0].state).toBe('delivered');
+    expect((await outbox(w.company, 'ticket.create'))[0]!.state).toBe('delivered');
   });
 });

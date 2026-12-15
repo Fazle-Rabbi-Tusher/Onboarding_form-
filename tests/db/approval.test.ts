@@ -54,9 +54,9 @@ describe('A08 nobody approves their own request', () => {
     const row = await sql<{ actor_id: string; decision: string; proof_id: string | null }>(
       'select actor_id, decision, proof_id from portal.decisions where request_id = $1', [r.id]);
     expect(row).toHaveLength(1);
-    expect(row[0].actor_id).toBe(w.approver2.id);
-    expect(row[0].actor_id).not.toBe(w.requester.id);
-    expect(row[0].proof_id).not.toBeNull();
+    expect(row[0]!.actor_id).toBe(w.approver2.id);
+    expect(row[0]!.actor_id).not.toBe(w.requester.id);
+    expect(row[0]!.proof_id).not.toBeNull();
   });
 });
 

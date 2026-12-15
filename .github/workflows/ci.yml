@@ -1,0 +1,97 @@
+# Continuous integration. Read-only token, no secrets, no deployment.
+# Every job runs against synthetic data on the runner's own local Supabase stack.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DO_NOT_TRACK: '1'
+  SUPABASE_TELEMETRY_DISABLED: '1'
+  CI: 'true'
+
+jobs:
+  static:
+    name: Types, lint, unit tests, build, secret scan, audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm run scan:secrets
+      - run: npm run audit:deps
+
+  database:
+    name: Database and integration tests (local Supabase)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.6.0
+      - run: npm ci
+      - run: npm run local:start
+      - run: npm run db:reset:local
+      - run: npm run test:db
+      - run: npm run test:integration
+      - name: Stop the local stack
+        if: always()
+        run: npm run local:stop
+
+  e2e:
+    name: End-to-end (Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.6.0
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      # The browser journeys sign in against the local identity service, so the stack is needed.
+      - run: npm run local:start
+      - run: npm run db:reset:local
+      - run: npm run test:e2e
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+      - name: Stop the local stack
+        if: always()
+        run: npm run local:stop

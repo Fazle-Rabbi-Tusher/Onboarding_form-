@@ -246,7 +246,7 @@ begin
   if v_ctx.company_id is null then
     perform portal_private.fail(409, 'no_context');
   end if;
-  if (p_ctx ->> 'contextVersion') !~ '^[0-9]{1,9}$' then
+  if coalesce(p_ctx ->> 'contextVersion', '') !~ '^[0-9]{1,9}$' then
     perform portal_private.fail(409, 'stale_context');
   end if;
   v_expected_version := (p_ctx ->> 'contextVersion')::integer;

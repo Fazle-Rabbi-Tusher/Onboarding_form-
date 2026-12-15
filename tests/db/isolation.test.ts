@@ -271,7 +271,7 @@ describe('A04 A06 context version is mandatory', () => {
   // SUSPECTED SQL DEFECT: portal_private.company_ctx() lets { companyId: <own company> } without a
   // contextVersion through, because `NULL !~ regex` is NULL (not true) and `<>` against NULL is NULL.
   // Expected 409 stale_context on every function taking p_ctx; observed: they run (200 or 403/422).
-  it.fails('a context with the right company but no contextVersion is refused as stale', async () => {
+  it('a context with the right company but no contextVersion is refused as stale', async () => {
     const scoped = apiFunctions.filter((f) => f.args.includes('p_ctx'));
     const results = await sweep('authenticated', A.approver.claims, scoped, { p_ctx: { companyId: a.company } });
     expect(results.filter((r) => r.status !== 409 || r.code !== 'stale_context')).toEqual([]);
@@ -521,7 +521,7 @@ describe('A04 lists, searches, counts and exports stay inside the company', () =
       } catch (error) {
         // A role without the permission is simply refused; that is not a leak either.
         if (error instanceof ApiError && error.status === 403 && error.code === 'forbidden') continue;
-        throw new Error(`${who} ${fn}: ${String(error)}`);
+        throw new Error(`${who} ${fn}: ${String(error)}`, { cause: error });
       }
       for (const needle of forbidden) {
         if (text.includes(needle)) leaks.push(`${who} ${fn} shows ${needle}`);
