@@ -1170,26 +1170,30 @@ insert into portal_private.form_blueprints (kind, name, schema) values
   "title": "New starter",
   "intro": "Tell us who is starting and what they need. IC Technology actions the request after it is approved.",
   "sections": [
-    {"id": "person", "title": "New starter", "fields": [
+    {"id": "person", "title": "Employee details", "help": "Who is joining and what they will do. This shapes their account.", "fields": [
       {"id": "firstName", "type": "text", "label": "First name", "required": true, "maxLength": 80, "binding": "givenName"},
       {"id": "lastName", "type": "text", "label": "Last name", "required": true, "maxLength": 80, "binding": "familyName"},
       {"id": "preferredName", "type": "text", "label": "Preferred name", "help": "Shown in the directory and email display name if different from the first name.", "maxLength": 80},
+      {"id": "jobTitle", "type": "text", "label": "Job title", "required": true, "maxLength": 120, "binding": "jobTitle"},
+      {"id": "department", "type": "text", "label": "Department", "maxLength": 120, "binding": "department"},
+      {"id": "location", "type": "text", "label": "Office or site", "maxLength": 120},
       {"id": "employmentType", "type": "select", "label": "Employment type", "options": [
         {"value": "full_time", "label": "Full time"},
         {"value": "part_time", "label": "Part time"},
         {"value": "casual", "label": "Casual"},
         {"value": "contractor", "label": "Contractor"},
         {"value": "temporary", "label": "Temporary"}]},
+      {"id": "accountSetup", "type": "info", "label": "IC Technology creates the account and mailbox and confirms sign-in details with the manager by phone.", "task": {"code": "account.create", "label": "Create account and mailbox", "always": true}}
+    ]},
+    {"id": "contact", "title": "Contact details", "help": "How to reach the new starter. Skip anything you do not have yet.", "fields": [
       {"id": "requestedEmail", "type": "email", "label": "Requested work email", "help": "Leave blank to use the company standard.", "binding": "workEmail"},
       {"id": "mobile", "type": "phone", "label": "Mobile number", "help": "Only if it is needed for a work phone or the directory."},
-      {"id": "jobTitle", "type": "text", "label": "Job title", "required": true, "maxLength": 120, "binding": "jobTitle"},
+      {"id": "officePhone", "type": "phone", "label": "Office phone or extension", "help": "Only if a desk number is needed."}
+    ]},
+    {"id": "reporting", "title": "Manager and business", "help": "Helpful context for approvals and routing. Skip any field you do not have.", "fields": [
       {"id": "manager", "type": "text", "label": "Reporting manager", "maxLength": 120, "binding": "manager"},
       {"id": "managerEmail", "type": "email", "label": "Reporting manager's email"},
-      {"id": "department", "type": "text", "label": "Department", "maxLength": 120, "binding": "department"},
-      {"id": "businessUnit", "type": "text", "label": "Business unit", "maxLength": 120},
-      {"id": "officePhone", "type": "phone", "label": "Office phone or extension", "help": "Only if a desk number is needed."},
-      {"id": "location", "type": "text", "label": "Office or site", "maxLength": 120},
-      {"id": "accountSetup", "type": "info", "label": "IC Technology creates the account and mailbox and confirms sign-in details with the manager by phone.", "task": {"code": "account.create", "label": "Create account and mailbox", "always": true}}
+      {"id": "businessUnit", "type": "text", "label": "Business unit", "maxLength": 120}
     ]},
     {"id": "collaboration", "title": "Email and collaboration", "fields": [
       {"id": "distributionLists", "type": "textarea", "label": "Distribution lists", "help": "One per line.", "maxLength": 1000, "task": {"code": "mail.distribution_lists", "label": "Add to distribution lists"}},

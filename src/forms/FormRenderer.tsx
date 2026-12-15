@@ -1,6 +1,6 @@
 // Draws a published form from its data description. Field labels, help and options come
 // from the form; nothing in a form can run code or inject markup.
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import {
   walk, type AccessLine, type Answers, type FormField, type FormSchema, type ProductLine,
 } from '@shared/forms.ts';
@@ -26,10 +26,18 @@ interface Props {
   catalogue: CatalogueItem[];
   canSearchEmployees: boolean;
   disabled?: boolean;
-  /** Render only this section (for step-by-step forms). Its heading can then take focus. */
+  /**
+   * Render only this section, as one screen of a step-by-step form: a large heading that can
+   * take focus, then the questions in a two-column grid.
+   */
   onlySection?: string;
+  /** Shown between the section's heading and its questions on a step-by-step screen. */
+  lead?: ReactNode;
   onChange(fieldId: string, value: unknown): void;
 }
+
+/** Short answers sit two to a row on a step-by-step screen; everything else takes the row. */
+const HALF_WIDTH: ReadonlySet<string> = new Set(['text', 'email', 'phone', 'date', 'select', 'number']);
 
 function availability(item: CatalogueItem): string {
   if (item.model !== 'seat') return 'No seat limit';
@@ -225,7 +233,7 @@ function FieldControl({ field, required, answers, error, catalogue, canSearchEmp
   }
 }
 
-export function FormRenderer({ schema, answers, errors, catalogue, canSearchEmployees, disabled, onlySection, onChange }: Props) {
+export function FormRenderer({ schema, answers, errors, catalogue, canSearchEmployees, disabled, onlySection, lead, onChange }: Props) {
   const { states } = walk(schema, answers);
   return (
     <>
@@ -233,6 +241,26 @@ export function FormRenderer({ schema, answers, errors, catalogue, canSearchEmpl
         if (onlySection !== undefined && section.id !== onlySection) return null;
         const fields = states.filter((state) => state.section.id === section.id && state.visible);
         if (fields.length === 0) return null;
+        if (onlySection !== undefined) {
+          const questions = fields.filter((state) => state.field.type !== 'info').length;
+          return (
+            <section key={section.id} className="stepscreen" aria-labelledby={`section-${section.id}`}>
+              <h2 id={`section-${section.id}`} className="step-title" tabIndex={-1}>{section.title}</h2>
+              {section.help ? <p className="step-desc">{section.help}</p> : null}
+              {lead}
+              <div className="fieldgrid">
+                {fields.map((state) => (
+                  <div key={state.field.id} id={`field-${state.field.id}`} className={questions > 1 && HALF_WIDTH.has(state.field.type) ? 'cell' : 'cell cell-wide'}>
+                    <FieldControl
+                      field={state.field} required={state.required} answers={answers} error={errors[state.field.id]}
+                      catalogue={catalogue} canSearchEmployees={canSearchEmployees} disabled={disabled} onChange={onChange}
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        }
         return (
           <section key={section.id} className="formsection stack" aria-labelledby={`section-${section.id}`}>
             <h2 id={`section-${section.id}`} tabIndex={onlySection !== undefined ? -1 : undefined}>{section.title}</h2>
@@ -253,7 +281,11 @@ export function FormRenderer({ schema, answers, errors, catalogue, canSearchEmpl
 }
 
 /** Read-only rendering of submitted answers against the form version they were given for. */
-export function AnswerSummary({ schema, answers, productName }: { schema: FormSchema; answers: Answers; productName(id: string): string }) {
+export function AnswerSummary({ schema, answers, productName, hideTitles }: {
+  schema: FormSchema; answers: Answers; productName(id: string): string;
+  /** Leave out the section headings, for a caller that draws its own. */
+  hideTitles?: boolean;
+}) {
   const show = (field: FormField, value: unknown): string => {
     if (value === null || value === undefined || value === '') return '—';
     if (typeof value === 'boolean') return value ? 'Yes' : 'No';
@@ -275,7 +307,7 @@ export function AnswerSummary({ schema, answers, productName }: { schema: FormSc
         if (rows.length === 0) return null;
         return (
           <div key={section.id} className="stack-s">
-            <h3>{section.title}</h3>
+            {hideTitles ? null : <h3>{section.title}</h3>}
             <dl className="dl">
               {rows.map((field) => (
                 <div key={field.id} className="dl-row">

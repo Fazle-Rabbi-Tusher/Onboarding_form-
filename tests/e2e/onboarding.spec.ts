@@ -71,11 +71,16 @@ test('Riley raises a New starter with one licensed product and sees the saved co
   await page.goto('/');
   await page.getByRole('link', { name: /New starter/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New starter' })).toBeVisible();
-  await expect(page.getByText('Step 1 of 7', { exact: true })).toBeVisible();
+  await expect(page.getByText('Step 1 of 9', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Employee details' })).toBeVisible();
   await page.getByLabel('First name').fill('Jordan');
   await page.getByLabel('Last name').fill(surname);
   await page.getByLabel('Job title').fill('Graduate Architect');
   await shot(page, 'onboarding-03-new-starter-step1');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Contact details' })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Manager and business' })).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('heading', { name: 'Email and collaboration' })).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();

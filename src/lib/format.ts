@@ -58,6 +58,14 @@ export const KIND_LABEL: Record<string, string> = {
   onboard: 'New starter', offboard: 'Leaver', change: 'Access change', purchase: 'Licence purchase',
 };
 
+/** One line on what each request type is for. */
+export const KIND_HELP: Record<string, string> = {
+  onboard: 'Account, software and equipment for someone joining.',
+  offboard: 'Record a leaver and the access to remove.',
+  change: 'Add or remove software and access for a current employee.',
+  purchase: 'Ask for more licences when none are free.',
+};
+
 export const STATE_LABEL: Record<string, string> = {
   draft: 'Draft', submitted: 'Awaiting approval', approved: 'Approved', rejected: 'Rejected',
   in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled', cancellation_review: 'Cancellation review',

@@ -1,11 +1,13 @@
 // Raise a request from the company's published form. Answers stay in this tab's memory until
 // saved as a draft or submitted; nothing is written to browser storage.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { answerPresent, applyPreset, fieldLabel, validate, walk, type Answers, type FormSchema } from '@shared/forms.ts';
+import { useShellSlots } from '../app/slots.tsx';
 import { ApiError, api, newKey } from '../lib/api.ts';
-import { KIND_LABEL, describeError, describeField, formatDateTime, formatLocal } from '../lib/format.ts';
+import { KIND_HELP, KIND_LABEL, describeError, describeField, formatDateTime, formatLocal } from '../lib/format.ts';
 import { useApi } from '../lib/query.ts';
 import { useSession } from '../lib/session.tsx';
 import { AnswerSummary, FormRenderer, type CatalogueItem } from '../forms/FormRenderer.tsx';
@@ -86,9 +88,11 @@ interface FocusRequest {
 
 function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetail | null; kind: string }) {
   const session = useSession();
+  const slots = useShellSlots();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const schema = detail.form.schema;
+  const title = schema.title ?? detail.form.name;
   const timing = TIMING_LABEL[kind] ?? { title: 'Effective from', help: '', time: '09:00', optional: false };
   const canStock = session.can('stock.read.aggregate');
   const stock = useApi<StockList>(canStock ? '/stock' : null);
@@ -123,6 +127,10 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
     const level = stock.data?.products.find((product) => product.id === item.id)?.stock;
     return { ...item, available: level?.available ?? null, status: level?.status };
   }), [detail.catalogue, stock.data]);
+
+  useEffect(() => {
+    document.title = `${title} · IC Technology client portal`;
+  }, [title]);
 
   // Warn before leaving with unsaved answers. Nothing is stored for later by the browser.
   useEffect(() => {
@@ -396,7 +404,10 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
           <li key={item.id} data-state={state}>
             <button
               type="button" className="stepper-item" aria-current={position === index ? 'step' : undefined}
-              disabled={position > reached || busy} onClick={() => goTo(position)}
+              disabled={position > reached || busy} onClick={() => {
+                slots.closeMenu();
+                goTo(position);
+              }}
             >
               <span className="stepper-num" aria-hidden="true">{state === 'done' ? '✓' : state === 'problem' ? '!' : position + 1}</span>
               <span>
@@ -418,30 +429,67 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
       ? (check?.status === 'ok' && check.instant ? formatDateTime(check.instant, detail.timeZone) : formatLocal(effectiveLocal, detail.timeZone))
       : timing.optional ? 'No particular date' : 'Not set yet';
 
+  // The numbered steps and the progress ring sit in the dark rail, in place of the main
+  // navigation, while a request is being filled in. On a small screen the rail is the menu.
+  const stepper = <nav className="stepper" aria-label="Request steps">{stepList}</nav>;
+  const rail = (
+    <div className="wizrail">
+      <Link className="wizrail-exit" to="/">Exit to dashboard</Link>
+      <div>
+        <p className="wizrail-title">{title}</p>
+        <p className="wizrail-desc">{KIND_HELP[kind] ?? ''}</p>
+      </div>
+      {stepper}
+      <div className="wizrail-foot">
+        {progress}
+        {session.me?.company ? (
+          <p className="wizrail-box">
+            <span className="k">Raising for</span>
+            <span className="v">{session.me.company.name}</span>
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+  // The same words are read out from the line beside the buttons, so this copy is visual only.
+  const barStep = <span className="barstep" aria-hidden="true">Step <strong>{index + 1}</strong> of {steps.length} · {step.title}</span>;
+
+  // Shown once, on the first screen: the form's introduction and the position profiles.
+  const lead = index === 0 ? (
+    <>
+      {schema.intro ? <p className="stepnote">{schema.intro}</p> : null}
+      {schema.presets && schema.presets.length > 0 ? (
+        <div className="stepaside">
+          <SelectField
+            label="Start from a position profile" value={preset} placeholder="No profile"
+            help="Fills in the usual software and access for that position. You can change anything afterwards."
+            options={schema.presets.map((item) => ({ value: item.id, label: item.label }))}
+            onChange={(value) => {
+              setPreset(value);
+              if (value) {
+                setAnswers((current) => applyPreset(schema, current, value));
+                setDirty(true);
+              }
+            }}
+          />
+        </div>
+      ) : null}
+    </>
+  ) : null;
+
   return (
     <>
-      <PageHeader title={schema.title ?? detail.form.name} eyebrow={KIND_LABEL[kind]}>{schema.intro}</PageHeader>
-      {draft?.stale ? <Banner tone="warning"><p>This form was updated after your draft was saved. Your answers were kept where the questions still exist. Check each section before submitting.</p></Banner> : null}
+      {slots.rail ? createPortal(rail, slots.rail) : null}
+      {slots.bar ? createPortal(barStep, slots.bar) : null}
       <div className="wizard">
-        <nav className="stepper" aria-label="Request steps">
-          <div className="stepper-full">
-            {progress}
-            {stepList}
-          </div>
-          <details className="stepper-compact">
-            <summary>
-              {progress}
-              <span className="sr-only">Step {index + 1} of {steps.length}: {step.title}</span>
-            </summary>
-            {stepList}
-          </details>
-        </nav>
-
-        <form className="wizard-body stack" noValidate onSubmit={(event) => {
+        {slots.rail ? null : stepper}
+        <form className="wizard-body" noValidate onSubmit={(event) => {
           event.preventDefault();
           if (step.kind === 'review') void submit.run();
           else continueStep();
         }}>
+          <h1 className="step-eyebrow" id="page-title" tabIndex={-1}>{title}</h1>
+          {draft?.stale ? <Banner tone="warning"><p>This form was updated after your draft was saved. Your answers were kept where the questions still exist. Check each section before submitting.</p></Banner> : null}
           <div ref={summary} tabIndex={-1}>
             {problemCount > 0 ? (
               <Banner tone="danger" title={`${problemCount} thing${problemCount === 1 ? '' : 's'} to fix before this can be submitted`}>
@@ -465,34 +513,14 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
             ) : null}
           </div>
 
-          <p className="stepcount">Step <strong>{index + 1}</strong> of {steps.length}</p>
-
-          {index === 0 && step.kind === 'section' && schema.presets && schema.presets.length > 0 ? (
-            <section className="formsection stack-s">
-              <h2>Position profile</h2>
-              <SelectField
-                label="Start from a position profile" value={preset} placeholder="No profile"
-                help="Fills in the usual software and access for that position. You can change anything afterwards."
-                options={schema.presets.map((item) => ({ value: item.id, label: item.label }))}
-                onChange={(value) => {
-                  setPreset(value);
-                  if (value) {
-                    setAnswers((current) => applyPreset(schema, current, value));
-                    setDirty(true);
-                  }
-                }}
-              />
-            </section>
-          ) : null}
-
           {step.kind === 'section' && step.sectionId ? (
-            <FormRenderer schema={schema} answers={answers} errors={errors} catalogue={catalogue} canSearchEmployees={detail.canSearchEmployees} disabled={busy} onlySection={step.sectionId} onChange={change} />
+            <FormRenderer schema={schema} answers={answers} errors={errors} catalogue={catalogue} canSearchEmployees={detail.canSearchEmployees} disabled={busy} onlySection={step.sectionId} lead={lead} onChange={change} />
           ) : null}
 
           {step.kind === 'when' ? (
-            <section className="formsection stack" id="field-timing" aria-labelledby="timing-title">
-              <h2 id="timing-title" tabIndex={-1}>{timing.title}</h2>
-              <p className="muted">{timing.help} Times are in {detail.timeZone.replace(/_/g, ' ')} time.</p>
+            <section className="stepscreen" id="field-timing" aria-labelledby="timing-title">
+              <h2 id="timing-title" className="step-title" tabIndex={-1}>{timing.title}</h2>
+              <p className="step-desc">{timing.help} Times are in {detail.timeZone.replace(/_/g, ' ')} time.</p>
               {kind === 'offboard' ? (
                 <CheckField
                   label="Leaving immediately: treat as urgent" checked={immediate} disabled={busy}
@@ -509,7 +537,7 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
                   <p>It records the request and alerts IC Technology. {session.me?.company?.emergencyProcedure ?? 'For an urgent cutoff also phone IC Technology.'}</p>
                 </Banner>
               ) : (
-                <div className="grid-3">
+                <div className="fieldgrid">
                   <TextField label="Date" type="date" value={date} required={!timing.optional} disabled={busy} error={timeError ? describeField(timeError) : null} onChange={(value) => {
                     setDate(value);
                     setOffset(null);
@@ -535,9 +563,9 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
           ) : null}
 
           {step.kind === 'review' ? (
-            <section className="formsection stack" aria-labelledby="review-title">
-              <h2 id="review-title" tabIndex={-1}>Check your answers</h2>
-              <p className="muted">Nothing is sent until you choose Submit for approval. Use Edit to change a section; your other answers are kept.</p>
+            <section className="stepscreen" aria-labelledby="review-title">
+              <h2 id="review-title" className="step-title" tabIndex={-1}>Check your answers</h2>
+              <p className="step-desc">Nothing is sent until you choose Submit for approval. Use Edit to change a section; your other answers are kept.</p>
               {steps.map((item, position) => {
                 if (item.kind !== 'section') return null;
                 const section = schema.sections.find((entry) => entry.id === item.sectionId);
@@ -545,23 +573,24 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
                 const answered = section.fields.some((field) => field.type !== 'info' && field.id in walked.clean);
                 return (
                   <div key={item.id} className="reviewblock">
-                    {answered
-                      ? <AnswerSummary schema={{ ...schema, sections: [section] }} answers={walked.clean} productName={productName} />
-                      : <><h3>{section.title}</h3><p className="muted">No answers given.</p></>}
-                    <div className="reviewedit">
+                    <div className="reviewhead">
+                      <h3>{section.title}</h3>
                       <Button small variant="quiet" disabled={busy} onClick={() => goTo(position)}>Edit<span className="sr-only"> {section.title}</span></Button>
+                    </div>
+                    <div className="reviewbody">
+                      {answered
+                        ? <AnswerSummary schema={{ ...schema, sections: [section] }} answers={walked.clean} productName={productName} hideTitles />
+                        : <p className="muted">No answers given.</p>}
                     </div>
                   </div>
                 );
               })}
               <div className="reviewblock">
-                <h3>{timing.title}</h3>
-                <p>{whenText}</p>
-                {whenIndex >= 0 ? (
-                  <div className="reviewedit">
-                    <Button small variant="quiet" disabled={busy} onClick={() => goTo(whenIndex)}>Edit<span className="sr-only"> {timing.title}</span></Button>
-                  </div>
-                ) : null}
+                <div className="reviewhead">
+                  <h3>{timing.title}</h3>
+                  {whenIndex >= 0 ? <Button small variant="quiet" disabled={busy} onClick={() => goTo(whenIndex)}>Edit<span className="sr-only"> {timing.title}</span></Button> : null}
+                </div>
+                <div className="reviewbody"><p>{whenText}</p></div>
               </div>
             </section>
           ) : null}
@@ -569,16 +598,21 @@ function Editor({ detail, draft, kind }: { detail: FormDetail; draft: DraftDetai
           {submit.error ? <Banner tone="danger"><p>{describeError(submit.error)}</p></Banner> : null}
           {saveDraft.error ? <Banner tone="danger"><p>{describeError(saveDraft.error)}</p></Banner> : null}
           <div className="stepnav">
-            <span className="muted small" role="status">
-              {savedAt ? `Draft saved ${formatDateTime(savedAt, detail.timeZone)}.` : saved ? 'Editing a saved draft.' : 'Not saved yet.'}{dirty ? ' You have unsaved changes.' : ''}
-            </span>
-            <span className="row">
+            <div className="stepnav-back">
               {index > 0 ? <Button className="btn-back" disabled={busy} onClick={() => goTo(index - 1)}>Back</Button> : null}
+            </div>
+            <div className="stepnav-status">
+              <p className="stepcount">Step <strong>{index + 1}</strong> of {steps.length}</p>
+              <p className="stepsaved" role="status">
+                {savedAt ? `Draft saved ${formatDateTime(savedAt, detail.timeZone)}.` : saved ? 'Editing a saved draft.' : 'Not saved yet.'}{dirty ? ' You have unsaved changes.' : ''}
+              </p>
+            </div>
+            <div className="stepnav-go">
               {session.can('draft.manage') ? <Button busy={saveDraft.busy} disabled={submit.busy} onClick={() => void saveDraft.run()}>Save draft</Button> : null}
               {step.kind === 'review'
                 ? <Button type="submit" variant="primary" busy={submit.busy} disabled={saveDraft.busy}>Submit for approval</Button>
                 : <Button type="submit" variant="primary" className="btn-arrow" disabled={busy}>Continue</Button>}
-            </span>
+            </div>
           </div>
         </form>
       </div>

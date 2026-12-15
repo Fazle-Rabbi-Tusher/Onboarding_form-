@@ -1,6 +1,6 @@
 // The company home page: what needs you, what you can raise, and a short view of stock.
 import { Link } from 'react-router';
-import { KIND_LABEL, formatDateTime, formatLocal } from '../lib/format.ts';
+import { KIND_HELP, KIND_LABEL, formatDateTime, formatLocal } from '../lib/format.ts';
 import { useApi } from '../lib/query.ts';
 import { useSession } from '../lib/session.tsx';
 import { Banner, Card, PageHeader, QueryState } from '../ui/index.tsx';
@@ -16,13 +16,6 @@ interface DashboardData {
   draftCount?: number;
   serverTime: string;
 }
-
-const ACTION_HELP: Record<string, string> = {
-  onboard: 'Account, software and equipment for someone joining.',
-  offboard: 'Record a leaver and the access to remove.',
-  change: 'Add or remove software and access for a current employee.',
-  purchase: 'Ask for more licences when none are free.',
-};
 
 export function Dashboard() {
   const session = useSession();
@@ -55,7 +48,7 @@ export function Dashboard() {
                   {data.actions.map((action) => (
                     <Link key={action.formId} className="tile" to={`/requests/new/${action.kind}`}>
                       <strong>{action.name}</strong>
-                      <span className="muted">{ACTION_HELP[action.kind] ?? KIND_LABEL[action.kind]}</span>
+                      <span className="muted">{KIND_HELP[action.kind] ?? KIND_LABEL[action.kind]}</span>
                     </Link>
                   ))}
                 </div>

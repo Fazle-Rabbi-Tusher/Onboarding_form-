@@ -206,7 +206,13 @@ export async function stepUp(page: Page, email: string, settled: Locator): Promi
 
 /** Runs one pass of the local worker so queued mail and helpdesk tickets are delivered. */
 export async function runWorker(): Promise<string> {
-  const { stdout, stderr } = await run('npm', ['run', 'worker:local', '--', '--once', 'tick'], { cwd: ROOT, timeout: 120_000 });
+  // Started through Node rather than `npm`: on Windows npm is a .cmd file, which execFile cannot
+  // launch without a shell. scripts/dev.ts starts the worker the same way.
+  const { stdout, stderr } = await run(
+    process.execPath,
+    [join(ROOT, 'node_modules/tsx/dist/cli.mjs'), join(ROOT, 'scripts/worker-local.ts'), '--once', 'tick'],
+    { cwd: ROOT, timeout: 120_000 },
+  );
   return `${stdout}${stderr}`;
 }
 
@@ -280,7 +286,7 @@ export async function aRequestUrl(page: Page): Promise<string> {
   await page.getByLabel('First name').fill('Casey');
   await page.getByLabel('Last name').fill(`Example${uniqueSuffix()}`);
   await page.getByLabel('Job title').fill('Drafter');
-  for (let step = 2; step <= 6; step += 1) {
+  for (let step = 2; step <= 8; step += 1) {
     await page.getByRole('button', { name: 'Continue' }).click();
     await expectStep(page, step);
   }

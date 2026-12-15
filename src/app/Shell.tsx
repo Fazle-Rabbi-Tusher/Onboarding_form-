@@ -1,11 +1,12 @@
 // The signed-in frame: who you are, which company this tab is working in, and navigation
 // limited to what your role allows. Hiding a link is a convenience only; the server checks
 // every call.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { describeError } from '../lib/format.ts';
 import { useSession } from '../lib/session.tsx';
 import { Banner, Button, Dialog, useAction } from '../ui/index.tsx';
+import { ShellSlotsContext, type ShellSlots } from './slots.tsx';
 
 interface NavItem {
   to: string;
@@ -78,6 +79,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const location = useLocation();
   const [switching, setSwitching] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  // Filled by the guided request form; see slots.tsx.
+  const [railSlot, setRailSlot] = useState<HTMLElement | null>(null);
+  const [barSlot, setBarSlot] = useState<HTMLElement | null>(null);
+  const slots = useMemo<ShellSlots>(() => ({ rail: railSlot, bar: barSlot, closeMenu: () => setNavOpen(false) }), [railSlot, barSlot]);
   const me = session.me;
   const company = me?.company ?? null;
   const context = me?.context ?? null;
@@ -144,6 +149,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <Button className="navtoggle btn-rail" small aria-expanded={navOpen} aria-controls="rail-panel" onClick={() => setNavOpen((open) => !open)}>Menu</Button>
           </div>
           <div className="rail-panel" id="rail-panel">
+            <div className="rail-slot" ref={setRailSlot} />
             <div className="rail-company">
               <span className="dot" aria-hidden="true" />
               <span className="grow">
@@ -175,6 +181,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="contentbar">
             <span className="crumb">{company ? <>Working in <strong>{company.name}</strong></> : <>Working in the <strong>IC Technology workspace</strong></>}</span>
             {context && context.kind !== 'member' ? <span className="badge badge-warning">{context.kind === 'control' ? 'Configuring as IC Technology' : 'Support access'}</span> : null}
+            <span className="bar-slot" ref={setBarSlot} />
           </div>
           <div className="main">
             <div className="inner stack">
@@ -184,7 +191,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 </Banner>
               ) : null}
               {company && company.state !== 'active' ? <Banner tone="warning"><p>This company is in <strong>{company.state}</strong> state. Requests cannot be raised until it is active.</p></Banner> : null}
-              {children}
+              <ShellSlotsContext.Provider value={slots}>{children}</ShellSlotsContext.Provider>
             </div>
           </div>
         </main>

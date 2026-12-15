@@ -101,7 +101,7 @@ test('axe: Riley dashboard', async () => {
 test('axe: Riley new starter step 1', async () => {
   await riley.page.goto('/requests/new/onboard');
   await settle(riley.page);
-  await expect(riley.page.getByText('Step 1 of 7', { exact: true })).toBeVisible();
+  await expect(riley.page.getByText('Step 1 of 9', { exact: true })).toBeVisible();
   await audit(riley.page, 'new-starter-step-1');
 });
 

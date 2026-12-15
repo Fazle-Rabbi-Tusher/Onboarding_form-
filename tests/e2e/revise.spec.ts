@@ -40,7 +40,7 @@ test('Riley raises a New starter that awaits approval', async () => {
   await page.getByLabel('First name').fill('Morgan');
   await page.getByLabel('Last name').fill(surname);
   await page.getByLabel('Job title').fill('Drafter');
-  for (let step = 2; step <= 6; step += 1) {
+  for (let step = 2; step <= 8; step += 1) {
     await page.getByRole('button', { name: 'Continue' }).click();
     await expectStep(page, step);
   }
