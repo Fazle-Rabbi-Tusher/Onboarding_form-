@@ -60,9 +60,11 @@ export const authRoutes = [
       );
       try {
         await sendMail(c.config, signInCodeEmail(address, code));
-      } catch {
+      } catch (error) {
         await c.db.query('delete from portal.sign_in_codes where id = $1', [row?.id]);
-        log('error', 'mail.sign_in_failed', { correlationId: c.correlationId });
+        // The code says why (for example graph_send_403) without any address or secret.
+        const problem = (error as { code?: string }).code?.slice(0, 40) ?? 'send_failed';
+        log('error', 'mail.sign_in_failed', { correlationId: c.correlationId, code: problem });
         throw new HttpError(503, 'email_failed');
       }
       return { sent: true };

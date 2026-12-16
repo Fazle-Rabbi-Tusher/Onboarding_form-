@@ -41,6 +41,29 @@ describe('loadConfig', () => {
     expect(config.staffDomains).toEqual(['ictechnology.com.au', 'ict.example']);
   });
 
+  it('sends through Microsoft 365 with Graph when asked', () => {
+    const { SMTP_URL: _unused, ...withoutSmtp } = PRODUCTION;
+    const config = loadConfig({
+      ...withoutSmtp, MAIL_TRANSPORT: 'graph', MAIL_FROM: 'IC Technology Portal <Portal@ICTechnology.com.au>',
+      GRAPH_TENANT_ID: '11111111-2222-4333-8444-555555555555', GRAPH_CLIENT_ID: 'AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE',
+      GRAPH_CLIENT_SECRET: 'x'.repeat(40),
+    });
+    expect(config.mail).toEqual({
+      kind: 'graph', tenantId: '11111111-2222-4333-8444-555555555555', clientId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', clientSecret: 'x'.repeat(40),
+    });
+    expect(config.mailFromAddress).toBe('portal@ictechnology.com.au');
+    expect(loadConfig(PRODUCTION).mail.kind).toBe('smtp');
+  });
+
+  it('refuses incomplete Graph settings, and Graph on a local machine', () => {
+    const graph = { ...PRODUCTION, MAIL_TRANSPORT: 'graph', GRAPH_TENANT_ID: '11111111-2222-4333-8444-555555555555', GRAPH_CLIENT_ID: '11111111-2222-4333-8444-555555555555', GRAPH_CLIENT_SECRET: 'x'.repeat(40) };
+    fails({ ...graph, GRAPH_TENANT_ID: '' }, 'GRAPH_TENANT_ID');
+    fails({ ...graph, GRAPH_CLIENT_ID: 'portal-app' }, 'GRAPH_CLIENT_ID');
+    fails({ ...graph, GRAPH_CLIENT_SECRET: 'short' }, 'GRAPH_CLIENT_SECRET');
+    fails({ ...graph, MAIL_TRANSPORT: 'pigeon' }, 'MAIL_TRANSPORT');
+    fails({ ...LOCAL, MAIL_TRANSPORT: 'graph', GRAPH_TENANT_ID: graph.GRAPH_TENANT_ID, GRAPH_CLIENT_ID: graph.GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET: graph.GRAPH_CLIENT_SECRET }, 'MAIL_TRANSPORT');
+  });
+
   it('only connects as the restricted portal_app role', () => {
     fails({ ...LOCAL, DATABASE_URL: 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' }, 'DATABASE_URL');
   });

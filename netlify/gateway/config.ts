@@ -3,6 +3,11 @@
 
 export type PortalEnv = 'local' | 'staging' | 'production';
 
+/** How outgoing email leaves: an SMTP server, or Microsoft 365 through Microsoft Graph. */
+export type MailTransport =
+  | { kind: 'smtp'; url: string }
+  | { kind: 'graph'; tenantId: string; clientId: string; clientSecret: string };
+
 export interface GatewayConfig {
   env: PortalEnv;
   /** The single origin the portal is served from, e.g. https://portal.ictechnology.com.au. */
@@ -10,8 +15,11 @@ export interface GatewayConfig {
   databaseUrl: string;
   /** 32 random bytes: keys the sign-in code hashes and the request-forgery tokens. */
   secret: Buffer;
-  smtpUrl: string;
+  mail: MailTransport;
+  /** Sender as written in MAIL_FROM, which may include a display name. */
   mailFrom: string;
+  /** The bare sender address: for Graph, the mailbox that sends. */
+  mailFromAddress: string;
   /** Where every request is emailed. */
   helpdeskEmail: string;
   /** Email domains whose people are IC Technology staff (the admin screens). */
@@ -32,6 +40,7 @@ type Env = Record<string, string | undefined>;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 const EMAIL = /^[^\s@]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,24}$/;
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function required(env: Env, name: string): string {
   const value = env[name];
@@ -72,17 +81,35 @@ export function loadConfig(env: Env): GatewayConfig {
     throw new ConfigError('DATABASE_URL', local ? 'must be the local database in local mode' : 'must not be a loopback database outside local mode');
   }
 
-  const smtp = url(env, 'SMTP_URL', ['smtp:', 'smtps:']);
-  if (local && !LOOPBACK.has(smtp.hostname)) {
-    // A developer machine only ever sends to the local mail catcher.
-    throw new ConfigError('SMTP_URL', 'must be the local mail catcher in local mode');
+  const transport = (env.MAIL_TRANSPORT?.trim().toLowerCase() || 'smtp');
+  let mail: MailTransport;
+  if (transport === 'smtp') {
+    const smtp = url(env, 'SMTP_URL', ['smtp:', 'smtps:']);
+    if (local && !LOOPBACK.has(smtp.hostname)) {
+      // A developer machine only ever sends to the local mail catcher.
+      throw new ConfigError('SMTP_URL', 'must be the local mail catcher in local mode');
+    }
+    mail = { kind: 'smtp', url: smtp.toString() };
+  } else if (transport === 'graph') {
+    // Sending through Microsoft 365 is real email, so never from a developer machine.
+    if (local) throw new ConfigError('MAIL_TRANSPORT', 'must be smtp (the local mail catcher) in local mode');
+    const tenantId = required(env, 'GRAPH_TENANT_ID').toLowerCase();
+    if (!GUID.test(tenantId) && !DOMAIN.test(tenantId)) throw new ConfigError('GRAPH_TENANT_ID', 'must be the directory (tenant) ID');
+    const clientId = required(env, 'GRAPH_CLIENT_ID').toLowerCase();
+    if (!GUID.test(clientId)) throw new ConfigError('GRAPH_CLIENT_ID', 'must be the application (client) ID');
+    const clientSecret = required(env, 'GRAPH_CLIENT_SECRET');
+    if (clientSecret.length < 16) throw new ConfigError('GRAPH_CLIENT_SECRET', 'is too short to be a client secret');
+    mail = { kind: 'graph', tenantId, clientId, clientSecret };
+  } else {
+    throw new ConfigError('MAIL_TRANSPORT', 'must be smtp or graph');
   }
 
   const secret = Buffer.from(required(env, 'PORTAL_SECRET'), 'base64');
   if (secret.length !== 32) throw new ConfigError('PORTAL_SECRET', 'must be 32 random bytes, base64 encoded');
 
   const mailFrom = required(env, 'MAIL_FROM');
-  if (!EMAIL.test(mailFrom.replace(/^.*<([^>]+)>$/, '$1').toLowerCase())) throw new ConfigError('MAIL_FROM', 'is not an email address');
+  const mailFromAddress = mailFrom.replace(/^.*<([^>]+)>$/, '$1').trim().toLowerCase();
+  if (!EMAIL.test(mailFromAddress)) throw new ConfigError('MAIL_FROM', 'is not an email address');
 
   const helpdeskEmail = (env.HELPDESK_EMAIL?.trim() || 'helpdesk@ictechnology.com.au').toLowerCase();
   if (!EMAIL.test(helpdeskEmail)) throw new ConfigError('HELPDESK_EMAIL', 'is not an email address');
@@ -101,8 +128,9 @@ export function loadConfig(env: Env): GatewayConfig {
     origin: origin.origin,
     databaseUrl: db.toString(),
     secret,
-    smtpUrl: smtp.toString(),
+    mail,
     mailFrom,
+    mailFromAddress,
     helpdeskEmail,
     staffDomains,
     clientIpHeader: header,
