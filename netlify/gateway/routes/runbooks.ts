@@ -345,6 +345,23 @@ export const runbookRoutes = [
     },
   }),
 
+  defineRoute('POST', '/admin/requests/:id/status', {
+    access: 'staff',
+    body: z.strictObject({ status: z.enum(['open', 'done']) }),
+    async handler(c: RouteContext<{ status: 'open' | 'done' }>) {
+      const rows = await c.db.query(
+        `update portal.requests
+            set status = $2,
+                completed_at = case when $2 = 'done' then coalesce(completed_at, now()) end,
+                completed_by = case when $2 = 'done' then coalesce(completed_by, $3) end
+          where id = $1 returning id`,
+        [c.params.id, c.body.status, c.me.email],
+      );
+      if (rows.length === 0) throw notFound();
+      return { ok: true };
+    },
+  }),
+
   defineRoute('POST', '/admin/steps/:id', {
     access: 'staff',
     body: z.strictObject({ done: z.boolean() }),

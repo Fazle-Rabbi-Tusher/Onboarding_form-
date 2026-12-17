@@ -119,3 +119,28 @@ describe('a request’s plan', () => {
     expect((await staff.get(`/admin/requests/${raised.body.id}/plan`)).body.steps).toEqual(before.steps);
   });
 });
+
+describe('finishing a request', () => {
+  it('an engineer marks it done (the client sees it done, not who did it) and can reopen it', async () => {
+    const raised = await member.post('/requests', { kind: 'offboard', answers: leaver(`done.${tag()}@${acme.domain}`) });
+    const id = raised.body.id as string;
+    expect((await member.get(`/requests/${id}`)).body.request).toMatchObject({ status: 'open', completedAt: null, completedBy: null });
+
+    // Only ICTechnology can finish a request.
+    expect((await member.post(`/admin/requests/${id}/status`, { status: 'done' })).status).toBe(403);
+    expect((await staff.post(`/admin/requests/${id}/status`, { status: 'finished' })).status).toBe(422);
+
+    expect((await staff.post(`/admin/requests/${id}/status`, { status: 'done' })).status).toBe(200);
+    const asStaff = (await staff.get(`/requests/${id}`)).body.request;
+    expect(asStaff).toMatchObject({ status: 'done', completedBy: staff.email, completedAt: expect.any(String) });
+    expect((await member.get(`/requests/${id}`)).body.request).toMatchObject({ status: 'done', completedBy: 'ICTechnology' });
+    const listed = (await member.get('/requests')).body.requests.find((row: { id: string }) => row.id === id);
+    expect(listed).toMatchObject({ status: 'done', completedAt: asStaff.completedAt });
+
+    // Marking it done again keeps the first completion; reopening clears it.
+    await staff.post(`/admin/requests/${id}/status`, { status: 'done' });
+    expect((await staff.get(`/requests/${id}`)).body.request.completedAt).toBe(asStaff.completedAt);
+    await staff.post(`/admin/requests/${id}/status`, { status: 'open' });
+    expect((await staff.get(`/requests/${id}`)).body.request).toMatchObject({ status: 'open', completedAt: null, completedBy: null });
+  });
+});

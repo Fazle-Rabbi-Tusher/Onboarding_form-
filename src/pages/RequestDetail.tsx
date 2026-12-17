@@ -10,13 +10,14 @@ import { api } from '../lib/api.ts';
 import { describeError, formatDateTime } from '../lib/format.ts';
 import { useApi } from '../lib/query.ts';
 import { Banner, Button, Card, PageHeader, QueryState, useAction } from '../ui/index.tsx';
-import { EmailBadge, type RequestItem } from './shared.tsx';
+import { EmailBadge, StatusBadge, type RequestItem } from './shared.tsx';
 
 interface Detail extends RequestItem {
   answers: Answers;
   licenceNames: Record<string, string>;
   licenceChanges: Array<{ name: string; change: number; usedAfter: number; totalAfter: number }>;
   emailSentAt: string | null;
+  completedBy: string | null;
 }
 
 function Body({ request }: { request: Detail }) {
@@ -32,6 +33,7 @@ function Body({ request }: { request: Detail }) {
       <PageHeader title={`${request.reference} · ${schema.title}`} eyebrow={request.companyName}>{request.subject}</PageHeader>
       <Card title="Helpdesk">
         <dl className="dl">
+          <div className="dl-row"><dt>Status</dt><dd><StatusBadge status={request.status} />{request.completedAt ? ` ${formatDateTime(request.completedAt)}${request.completedBy ? ` by ${request.completedBy}` : ''}` : ''}</dd></div>
           <div className="dl-row"><dt>Email to the helpdesk</dt><dd><EmailBadge status={request.emailStatus} />{request.emailSentAt ? ` ${formatDateTime(request.emailSentAt)}` : ''}</dd></div>
           <div className="dl-row"><dt>Raised by</dt><dd>{request.requestedBy}</dd></div>
           <div className="dl-row"><dt>Submitted</dt><dd>{formatDateTime(request.createdAt)}</dd></div>
@@ -53,7 +55,7 @@ function Body({ request }: { request: Detail }) {
           </ul>
         </Card>
       ) : null}
-      {staff ? <RequestPlan requestId={request.id} companyId={request.companyId} companyName={request.companyName} /> : null}
+      {staff ? <RequestPlan request={request} /> : null}
       <Card title="What was asked">
         <AnswerSummary schema={schema} answers={request.answers} licenceName={(id) => request.licenceNames[id] ?? 'Unknown licence'} />
       </Card>

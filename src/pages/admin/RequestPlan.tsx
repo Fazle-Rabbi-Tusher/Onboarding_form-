@@ -7,7 +7,8 @@ import type { CompanyBackup, PersonLookup } from '@shared/runbooks.ts';
 import { ApiError, api } from '../../lib/api.ts';
 import { describeError, formatDateTime } from '../../lib/format.ts';
 import { useApi } from '../../lib/query.ts';
-import { Badge, Banner, Button, Card, DataTable, QueryState, useAction } from '../../ui/index.tsx';
+import { Badge, Banner, Button, Card, ConfirmDialog, DataTable, QueryState, useAction } from '../../ui/index.tsx';
+import { StatusBadge, type RequestItem } from '../shared.tsx';
 import { PersonDialog, backupsFor, coversText, type Person } from './Runbook.tsx';
 
 interface Lookup {
@@ -193,13 +194,55 @@ function SetupCard({ companyId, companyName, plan }: { companyId: string; compan
   );
 }
 
+type RequestSummary = Pick<RequestItem, 'id' | 'companyId' | 'companyName' | 'status' | 'completedAt'> & { completedBy: string | null };
+
+/** The engineer finishes the request here; done requests move to the Done list. */
+function CompleteCard({ request, plan }: { request: RequestSummary; plan: Plan }) {
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const left = plan.steps.filter((step) => !step.doneAt).length;
+  const change = useAction(async (status: 'open' | 'done') => {
+    await api.post(`/admin/requests/${request.id}/status`, { status });
+    setConfirming(false);
+    await queryClient.invalidateQueries({ queryKey: ['api'] });
+  });
+  const done = request.status === 'done';
+  return (
+    <Card title="Status" actions={<StatusBadge status={request.status} />}>
+      {done ? (
+        <p>Marked done {request.completedAt ? formatDateTime(request.completedAt) : ''}{request.completedBy ? ` by ${request.completedBy}` : ''}. It is in the Done list; {request.companyName} sees it as done.</p>
+      ) : (
+        <p className="muted">
+          {plan.steps.length === 0 ? 'When the work is finished, mark the request as done.'
+            : left === 0 ? 'Every step is ticked. Mark the request as done to move it to the Done list.'
+            : `${left} of ${plan.steps.length} steps still to tick. Mark it as done when the work is finished.`}
+        </p>
+      )}
+      {change.error && !confirming ? <Banner tone="danger"><p>{describeError(change.error)}</p></Banner> : null}
+      <div className="row">
+        {done
+          ? <Button busy={change.busy} onClick={() => void change.run('open')}>Reopen</Button>
+          : <Button variant="primary" busy={change.busy} onClick={() => (left > 0 ? setConfirming(true) : void change.run('done'))}>Mark as done</Button>}
+      </div>
+      <ConfirmDialog
+        open={confirming} title="Mark as done with steps unticked?" confirmLabel="Mark as done" busy={change.busy} error={change.error}
+        onConfirm={() => void change.run('done')} onClose={() => setConfirming(false)}
+      >
+        <p>{left} {left === 1 ? 'step is' : 'steps are'} not ticked. Mark the request as done anyway?</p>
+      </ConfirmDialog>
+    </Card>
+  );
+}
+
 /** Staff-only cards on a request page. */
-export function RequestPlan({ requestId, companyId, companyName }: { requestId: string; companyId: string; companyName: string }) {
-  const query = useApi<Plan>(`/admin/requests/${requestId}/plan`);
+export function RequestPlan({ request }: { request: RequestSummary }) {
+  const query = useApi<Plan>(`/admin/requests/${request.id}/plan`);
+  const { id: requestId, companyId, companyName } = request;
   return (
     <QueryState query={query}>
       {(plan) => (
         <>
+          <CompleteCard request={request} plan={plan} />
           {plan.steps.length > 0 ? <StepsCard plan={plan} /> : null}
           {plan.canLookUp ? <LookupCard requestId={requestId} plan={plan} /> : null}
           {plan.person.email || plan.person.name ? <PersonCard companyId={companyId} plan={plan} /> : null}

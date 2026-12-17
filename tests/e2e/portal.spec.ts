@@ -241,4 +241,17 @@ test('ICTechnology staff record a company’s backups and work a leaver from its
   await page.getByLabel(/^Block sign-in for/).check();
   await expect(page.getByText('1 of 10 done')).toBeVisible();
   await noViolations(page);
+
+  // The engineer finishes it: with steps unticked, the portal asks first. It moves to Done.
+  await page.getByRole('button', { name: 'Mark as done' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Mark as done with steps unticked?' });
+  await expect(confirm.getByText('9 steps are not ticked')).toBeVisible();
+  await confirm.getByRole('button', { name: 'Mark as done' }).click();
+  await expect(page.getByRole('button', { name: 'Reopen' })).toBeVisible();
+  await page.getByRole('link', { name: 'All requests' }).click();
+  const reference = /ICT-\d+/;
+  await expect(page.getByRole('link', { name: 'Open', exact: false }).first()).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('link', { name: /^Done \(/ }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Sam Patel' }).filter({ hasText: company.name })).toContainText(reference);
+  await noViolations(page);
 });

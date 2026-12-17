@@ -52,11 +52,14 @@ interface RequestRow {
   created_at: Date;
   email_status: 'pending' | 'sent' | 'failed';
   email_sent_at: Date | null;
+  status: 'open' | 'done';
+  completed_at: Date | null;
+  completed_by: string | null;
 }
 
 const REQUEST_SELECT = `
   select r.id, r.number, r.company_id, c.name as company_name, r.kind, r.subject, r.answers, r.licence_changes,
-         r.licence_names, r.requested_by, r.created_at, r.email_status, r.email_sent_at
+         r.licence_names, r.requested_by, r.created_at, r.email_status, r.email_sent_at, r.status, r.completed_at, r.completed_by
     from portal.requests r join portal.companies c on c.id = r.company_id`;
 
 /** Emails the request to the helpdesk and records how that went. Never throws. */
@@ -98,7 +101,7 @@ function listItem(row: RequestRow) {
   return {
     id: row.id, reference: referenceOf(row.number), kind: row.kind, subject: row.subject,
     companyId: row.company_id, companyName: row.company_name, requestedBy: row.requested_by,
-    createdAt: row.created_at, emailStatus: row.email_status,
+    createdAt: row.created_at, emailStatus: row.email_status, status: row.status, completedAt: row.completed_at,
   };
 }
 
@@ -138,6 +141,8 @@ export const requestRoutes = [
       return {
         request: {
           ...listItem(row), answers: row.answers, licenceNames: row.licence_names, emailSentAt: row.email_sent_at,
+          // Which engineer finished it is for ICTechnology; the company sees that ICTechnology did.
+          completedBy: row.completed_by === null ? null : c.me.staff ? row.completed_by : 'ICTechnology',
           licenceChanges: row.licence_changes.map(({ name, change, usedAfter, totalAfter }) => ({ name, change, usedAfter, totalAfter })),
         },
       };

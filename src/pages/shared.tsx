@@ -16,6 +16,13 @@ export interface RequestItem {
   requestedBy: string;
   createdAt: string;
   emailStatus: 'pending' | 'sent' | 'failed';
+  /** Open until an ICTechnology engineer marks it done. */
+  status: 'open' | 'done';
+  completedAt: string | null;
+}
+
+export function StatusBadge({ status }: { status: RequestItem['status'] }) {
+  return status === 'done' ? <Badge tone="success">Done</Badge> : <Badge tone="warning">Open</Badge>;
 }
 
 export function EmailBadge({ status }: { status: string }) {
@@ -35,6 +42,7 @@ export function RequestTable({ rows, caption, empty, showCompany }: { rows: Requ
         ...(showCompany ? [{ key: 'company', header: 'Company', render: (row: RequestItem) => row.companyName }] : []),
         { key: 'by', header: 'Raised by', render: (row) => row.requestedBy },
         { key: 'at', header: 'Submitted', render: (row) => formatDateTime(row.createdAt) },
+        { key: 'status', header: 'Status', render: (row) => <StatusBadge status={row.status} /> },
         { key: 'email', header: 'Helpdesk', render: (row) => <EmailBadge status={row.emailStatus} /> },
       ]}
     />
