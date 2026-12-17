@@ -59,7 +59,7 @@ export function ErrorNote({ error }: { error: unknown }) {
 
 export function PageHeader({ title, children, actions, eyebrow }: { title: string; children?: ReactNode; actions?: ReactNode; eyebrow?: string }) {
   useEffect(() => {
-    document.title = `${title} · IC Technology client portal`;
+    document.title = `${title} · ICTechnology client portal`;
   }, [title]);
   return (
     <div className="pagehead">

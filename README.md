@@ -1,10 +1,10 @@
-# IC Technology client portal
+# ICTechnology client portal
 
-A small portal where staff at IC Technology's client companies raise **new starter**,
+A small portal where staff at ICTechnology's client companies raise **new starter**,
 **leaver**, **access change** and **licence purchase** requests. Each request is emailed
 straight to **helpdesk@ictechnology.com.au**, and each company has its own licence counts.
 
-- **Sign-in by email domain.** IC Technology sets up each client company with one or more
+- **Sign-in by email domain.** ICTechnology sets up each client company with one or more
   email domains (for example `acacia.com.au`). Anyone with an address on those domains signs
   in with a 6-digit code sent to their email. No passwords, no accounts to create.
 - **Requests go straight to the helpdesk.** There is no approval step. Submitting a request
@@ -14,7 +14,7 @@ straight to **helpdesk@ictechnology.com.au**, and each company has its own licen
   when none are free: the person is told to raise a licence purchase request instead.
 - **Everyone at a company sees that company's requests and licence counts**, and nothing from
   any other company.
-- **IC Technology staff** (anyone with an `@ictechnology.com.au` address) see every company:
+- **ICTechnology staff** (anyone with an `@ictechnology.com.au` address) see every company:
   they add companies and domains, set licence totals and in-use counts, and see every request.
 
 ## Run it locally
@@ -34,7 +34,7 @@ Windows: `powershell -ExecutionPolicy Bypass -File scripts/quickstart.ps1`
 | To | Do |
 |---|---|
 | Sign in as a client | any address `@acacia.example` or `@banksia.example` |
-| Sign in as IC Technology | any address `@ictechnology.com.au` |
+| Sign in as ICTechnology | any address `@ictechnology.com.au` |
 | Read sign-in codes and helpdesk emails | http://127.0.0.1:54324, or `npm run local:mail -- someone@acacia.example` |
 
 ## Checks
@@ -59,7 +59,7 @@ npm run build && npm run scan:secrets
 The browser only ever talks to `/api` on its own origin. Sessions are an HttpOnly cookie
 holding a random handle (only its hash is stored), with a request-forgery token on every
 change. The API connects to the database as a restricted `portal_app` role and decides on
-every call, from the email domain, whether the person is IC Technology staff, belongs to a
+every call, from the email domain, whether the person is ICTechnology staff, belongs to a
 company, or no longer has access (removing a domain signs those people out at once).
 
 Deployment and day-to-day running: [`docs/OPERATIONS.md`](docs/OPERATIONS.md).

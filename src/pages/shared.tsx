@@ -44,7 +44,7 @@ export function RequestTable({ rows, caption, empty, showCompany }: { rows: Requ
 export function LicenceTable({ rows, caption }: { rows: Licence[]; caption: string }) {
   return (
     <DataTable
-      caption={caption} rows={rows} rowKey={(row) => row.id} empty="IC Technology has not set up any licences for this company yet."
+      caption={caption} rows={rows} rowKey={(row) => row.id} empty="ICTechnology has not set up any licences for this company yet."
       attention={(row) => row.free <= 0}
       columns={[
         { key: 'name', header: 'Licence', render: (row) => row.name },

@@ -1,4 +1,4 @@
-// IC Technology staff: companies, their email domains and their licence counts.
+// ICTechnology staff: companies, their email domains and their licence counts.
 import { z } from 'zod';
 import { transaction } from '../db.ts';
 import { HttpError, notFound } from '../http.ts';
@@ -165,7 +165,7 @@ export const adminRoutes = [
         await tx.query('update portal.licences set name = $2, total = $3, used = $4, updated_at = now() where id = $1', [c.params.id, c.body.name, c.body.total, c.body.used]);
         await tx.query(
           `insert into portal.licence_events (licence_id, company_id, licence_name, actor, total_before, total_after, used_before, used_after, note)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, 'Edited by IC Technology')`,
+           values ($1, $2, $3, $4, $5, $6, $7, $8, 'Edited by ICTechnology')`,
           [c.params.id, before.company_id, c.body.name, c.me.email, before.total, c.body.total, before.used, c.body.used],
         );
       });

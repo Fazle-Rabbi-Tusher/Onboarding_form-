@@ -2,7 +2,7 @@
   "name": "ict-client-portal",
   "version": "0.1.0",
   "private": true,
-  "description": "IC Technology client portal: domain sign-in, onboarding, offboarding, access change and licence requests emailed to the helpdesk, with per-company licence counts.",
+  "description": "ICTechnology client portal: domain sign-in, onboarding, offboarding, access change and licence requests emailed to the helpdesk, with per-company licence counts.",
   "type": "module",
   "engines": {
     "node": ">=22.22.0",

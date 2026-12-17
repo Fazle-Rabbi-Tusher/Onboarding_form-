@@ -1,5 +1,5 @@
 // Who is calling. A person is a client-company member because their email domain is one of
-// that company's domains, or IC Technology staff because it is a staff domain. This is
+// that company's domains, or ICTechnology staff because it is a staff domain. This is
 // worked out again on every call, so removing a domain ends access at once.
 import type { GatewayConfig } from './config.ts';
 import { digestOf, isHandle } from './crypto.ts';

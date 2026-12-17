@@ -1,34 +1,31 @@
-// Sign-in with a code emailed to your work address. Only addresses on a domain IC Technology
-// has set up for a client company (or IC Technology's own) can sign in.
+// Sign-in with a code emailed to your work address. Only addresses on a domain ICTechnology
+// has set up for a client company (or ICTechnology's own) can sign in.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, api } from '../lib/api.ts';
-import { describeError } from '../lib/format.ts';
+import { ICT_LOGO, describeError } from '../lib/format.ts';
 import { useSession, type SessionAnswer } from '../lib/session.tsx';
 import { Banner, Button, TextField, useAction } from '../ui/index.tsx';
 
 function Frame({ title, children }: { title: string; children: ReactNode }) {
   useEffect(() => {
-    document.title = `${title} · IC Technology client portal`;
+    document.title = `${title} · ICTechnology client portal`;
   }, [title]);
   return (
     <div className="authwrap">
       <header className="authhero">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">IC</span>
-          <span className="brand-text">
-            <span className="brand-name"><span className="brand-ic">IC</span>Technology</span>
-            <span className="brand-sub">Managed IT &amp; Microsoft 365</span>
-          </span>
+        <div className="brand brand-ict">
+          <img className="brand-wordmark" src={ICT_LOGO} alt="ICTechnology" width="600" height="95" />
+          <span className="brand-sub">Managed IT &amp; Microsoft 365</span>
         </div>
         <div className="authintro">
           <p className="authtitle">Client portal</p>
-          <p>Raise new starter, leaver, access change and licence requests. Each one goes straight to the IC Technology helpdesk.</p>
+          <p>Raise new starter, leaver, access change and licence requests. Each one goes straight to the ICTechnology helpdesk.</p>
         </div>
         <ul className="authpoints">
           <li>Sign in with your work email. No password needed.</li>
           <li>See your company’s requests and licence counts.</li>
         </ul>
-        <p className="authfoot">IC Technology client portal</p>
+        <p className="authfoot">ICTechnology client portal</p>
       </header>
       <main className="authmain grow" id="main">
         <div className="authcard card narrow stack">
@@ -36,7 +33,7 @@ function Frame({ title, children }: { title: string; children: ReactNode }) {
           {children}
         </div>
         <p className="muted small card narrow authnote">
-          Never share your sign-in code: IC Technology will never ask for it.
+          Never share your sign-in code: ICTechnology will never ask for it.
         </p>
       </main>
     </div>

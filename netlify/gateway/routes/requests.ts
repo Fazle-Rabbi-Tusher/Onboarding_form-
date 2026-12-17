@@ -10,6 +10,7 @@ import { HttpError, forbidden, log, notFound } from '../http.ts';
 import type { Me } from '../identity.ts';
 import { sendMail } from '../mail.ts';
 import { defineRoute, type RouteContext } from '../router.ts';
+import { createSteps } from './runbooks.ts';
 
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 
@@ -215,6 +216,7 @@ export const requestRoutes = [
           [companyId, c.body.kind, subject, JSON.stringify(clean), JSON.stringify(applied.filter((item) => item.change !== 0)), JSON.stringify(names), c.me.email],
         );
         const requestId = inserted?.id as string;
+        await createSteps(tx, { companyId, requestId, kind: c.body.kind, answers: clean, requestedBy: c.me.email });
         for (const item of applied) {
           const before = byId.get(item.licenceId) as LicenceRow;
           await tx.query(

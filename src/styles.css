@@ -1,4 +1,4 @@
-/* IC Technology client portal. Charcoal, pumpkin and white, matching the IC Technology
+/* ICTechnology client portal. Charcoal, pumpkin and white, matching the ICTechnology
    onboarding site. No inline styles are used anywhere: the content security policy only
    allows this stylesheet. Fonts are self-hosted; nothing is loaded from another origin.
 
@@ -138,16 +138,16 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 /* Brand block (rail and sign-in hero) */
 .brand { display: flex; align-items: center; gap: 0.75rem; text-decoration: none; color: var(--on-dark); min-height: 2.75rem; }
 .brand:hover { color: var(--on-dark); }
-.brand-mark { display: inline-grid; place-items: center; flex: none; width: 2.4rem; height: 2.4rem; border-radius: 10px; background: linear-gradient(160deg, #2f6fe6 0%, #1d4fc2 100%); color: #ffffff; font-family: var(--font-head); font-weight: 800; font-size: 0.95rem; letter-spacing: 0.01em; box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), 0 4px 12px rgb(9 20 40 / 35%); }
-.brand-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
-.brand-name { font-family: var(--font-head); font-weight: 700; font-size: 1.15rem; letter-spacing: -0.02em; color: #ffffff; }
-.brand-ic { color: #8fc0ff; }
 .brand-sub { font-size: 0.78rem; color: var(--on-dark-2); }
 .brand-company { font-weight: 500; color: var(--on-dark-2); }
+/* ICTechnology's own logo (the white version made for dark backgrounds), with the tagline under it. */
+.brand-ict { flex-direction: column; align-items: flex-start; gap: 0.35rem; }
+.brand-wordmark { display: block; width: 11.5rem; max-width: 100%; height: auto; }
 /* A client company's own logo, on a white tile so dark logos stay readable on the dark rail. */
 .brand-client { flex: 1; flex-direction: column; align-items: stretch; gap: 0.45rem; min-width: 0; }
 .brand-logo { display: flex; align-items: center; justify-content: center; width: 100%; height: 4.5rem; padding: 0.6rem 1rem; border-radius: 12px; background: #ffffff; box-shadow: 0 4px 12px rgb(9 20 40 / 35%); }
 .brand-logo img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
+
 /* The logo box on the admin company page, and the small logos in the company list. */
 .logopreview { display: inline-flex; align-items: center; justify-content: center; min-width: 8rem; height: 5rem; padding: 0.6rem 1rem; border: 1px dashed var(--line-2); border-radius: var(--r-small); background: #ffffff; color: var(--ink-2); }
 .logopreview img { max-width: 16rem; max-height: 100%; object-fit: contain; }
@@ -432,7 +432,7 @@ dialog.dialog::backdrop { background: rgb(21 38 47 / 55%); }
 .tick.no { color: var(--err-ink); }
 
 /* Shell slots (app/slots.tsx). While the guided form fills the rail, its numbered steps take
-   the place of the main navigation, as on the IC Technology onboarding site. */
+   the place of the main navigation, as on the ICTechnology onboarding site. */
 .rail-slot { display: flex; flex-direction: column; flex: 1 0 auto; }
 .rail-slot:empty { display: none; }
 .rail-panel:has(> .rail-slot:not(:empty)) > .rail-company,
@@ -554,3 +554,18 @@ li[data-state='active'] .stepper-title, li[data-state='done'] .stepper-title, li
   .layout { display: block; }
   body { background: #fff; }
 }
+
+/* Staff runbook: company setup, backups, people and the steps on each request. */
+.fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.checkgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.25rem 1rem; }
+.checkgrid .field { margin: 0; }
+.twocol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
+@media (max-width: 60rem) { .twocol { grid-template-columns: minmax(0, 1fr); } }
+ul.plain { list-style: none; margin: 0; padding: 0; }
+ul.plain li + li { margin-top: 0.25rem; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.steplist li { align-items: flex-start; }
+.steplist input[type='checkbox'] { width: 1.15rem; height: 1.15rem; margin-top: 0.15rem; flex: none; accent-color: var(--pumpkin); }
+.steplist label { cursor: pointer; }
+.steplist li.is-done label { color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--line-2); }
+.steplist li.is-done label .muted { text-decoration: none; display: inline-block; }

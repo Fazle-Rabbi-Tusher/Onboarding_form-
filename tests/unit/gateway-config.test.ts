@@ -9,7 +9,7 @@ const LOCAL = {
   DATABASE_URL: 'postgresql://portal_app:pw@127.0.0.1:54322/postgres',
   SMTP_URL: 'smtp://127.0.0.1:54325',
   PORTAL_SECRET: SECRET,
-  MAIL_FROM: 'IC Technology Portal <portal@ictechnology.com.au>',
+  MAIL_FROM: 'ICTechnology Portal <portal@ictechnology.com.au>',
 };
 
 const PRODUCTION = {
@@ -44,7 +44,7 @@ describe('loadConfig', () => {
   it('sends through Microsoft 365 with Graph when asked', () => {
     const { SMTP_URL: _unused, ...withoutSmtp } = PRODUCTION;
     const config = loadConfig({
-      ...withoutSmtp, MAIL_TRANSPORT: 'graph', MAIL_FROM: 'IC Technology Portal <Portal@ICTechnology.com.au>',
+      ...withoutSmtp, MAIL_TRANSPORT: 'graph', MAIL_FROM: 'ICTechnology Portal <Portal@ICTechnology.com.au>',
       GRAPH_TENANT_ID: '11111111-2222-4333-8444-555555555555', GRAPH_CLIENT_ID: 'AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE',
       GRAPH_CLIENT_SECRET: 'x'.repeat(40),
     });
@@ -84,5 +84,27 @@ describe('loadConfig', () => {
     fails({ ...LOCAL, HELPDESK_EMAIL: 'not an email' }, 'HELPDESK_EMAIL');
     fails({ ...LOCAL, STAFF_DOMAINS: 'bad domain' }, 'STAFF_DOMAINS');
     fails({ ...LOCAL, PORTAL_ENV: 'dev' }, 'PORTAL_ENV');
+  });
+
+  it('looks people up with sample data locally, nowhere by default elsewhere, and through CIPP only when set up', () => {
+    expect(loadConfig(LOCAL).lookup).toEqual({ kind: 'sample' });
+    expect(loadConfig(PRODUCTION).lookup).toEqual({ kind: 'none' });
+    const cipp = {
+      ...PRODUCTION, LOOKUP_SOURCE: 'cipp', CIPP_URL: 'https://cipp.ictechnology.com.au/', CIPP_TENANT_ID: 'ictechnology.com.au',
+      CIPP_CLIENT_ID: 'AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE', CIPP_CLIENT_SECRET: 'x'.repeat(40),
+    };
+    expect(loadConfig(cipp).lookup).toEqual({
+      kind: 'cipp', url: 'https://cipp.ictechnology.com.au', tenantId: 'ictechnology.com.au', clientId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      clientSecret: 'x'.repeat(40), scope: 'api://aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/.default',
+    });
+    expect(loadConfig({ ...cipp, CIPP_SCOPE: 'api://cipp-api/.default' }).lookup).toMatchObject({ scope: 'api://cipp-api/.default' });
+    fails({ ...cipp, CIPP_URL: 'http://cipp.example.com' }, 'CIPP_URL');
+    fails({ ...cipp, CIPP_URL: 'https://cipp.example.com/api' }, 'CIPP_URL');
+    fails({ ...cipp, CIPP_CLIENT_SECRET: '' }, 'CIPP_CLIENT_SECRET');
+    fails({ ...cipp, CIPP_SCOPE: 'api://cipp-api' }, 'CIPP_SCOPE');
+    // Client tenants' details never reach a developer machine, and made-up people never reach production.
+    fails({ ...LOCAL, LOOKUP_SOURCE: 'cipp' }, 'LOOKUP_SOURCE');
+    fails({ ...PRODUCTION, LOOKUP_SOURCE: 'sample' }, 'LOOKUP_SOURCE');
+    fails({ ...LOCAL, LOOKUP_SOURCE: 'graph' }, 'LOOKUP_SOURCE');
   });
 });

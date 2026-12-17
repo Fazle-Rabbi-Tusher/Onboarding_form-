@@ -116,7 +116,7 @@ export async function ensureLocalEnv(status: StackStatus): Promise<LocalEnv> {
     DATABASE_URL: `postgresql://portal_app:${password}@${db.hostname}:${db.port || '5432'}${db.pathname}`,
     PORTAL_SECRET: stored.PORTAL_SECRET ?? randomBytes(32).toString('base64'),
     SMTP_URL: 'smtp://127.0.0.1:54325',
-    MAIL_FROM: 'IC Technology Portal <portal@ictechnology.com.au>',
+    MAIL_FROM: 'ICTechnology Portal <portal@ictechnology.com.au>',
     HELPDESK_EMAIL: 'helpdesk@ictechnology.com.au',
     STAFF_DOMAINS: 'ictechnology.com.au',
     LOCAL_APP_DB_PASSWORD: password,

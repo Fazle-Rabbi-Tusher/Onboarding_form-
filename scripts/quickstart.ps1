@@ -1,4 +1,4 @@
-# IC Technology client portal: Windows quick start.
+# ICTechnology client portal: Windows quick start.
 #
 # Run from the repository folder in PowerShell:
 #   powershell -ExecutionPolicy Bypass -File scripts\quickstart.ps1

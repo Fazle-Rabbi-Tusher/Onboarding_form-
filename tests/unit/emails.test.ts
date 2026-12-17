@@ -30,6 +30,14 @@ describe('request email', () => {
     expect(mail.subject).toBe('ICT-0007 New starter: Jordan Lee (Acacia Architects)');
   });
 
+  it('puts each list entry on its own line, even in classic Outlook', () => {
+    const answers = { firstName: 'Jordan', lastName: 'Lee', jobTitle: 'Architect', startDate: '2027-01-11', distributionLists: ['All Staff', 'Ops <Team>'] };
+    const mail = sample({ answers });
+    expect(mail.html).toContain('All Staff<br>Ops &lt;Team&gt;');
+    expect(mail.html).not.toContain('white-space');
+    expect(mail.text).toContain('Email / distribution groups: \n  All Staff\n  Ops <Team>');
+  });
+
   it('carries the answers, the seat change and Sydney time', () => {
     const mail = sample();
     expect(mail.text).toContain('Job title: Architect');

@@ -1,4 +1,5 @@
-// IC Technology staff: one company's name, email domains and licence counts.
+// ICTechnology staff: one company's licence counts, setup, backups, people, steps, logo,
+// email domains and name.
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -8,6 +9,7 @@ import { describeError, describeField, formatDateTime, logoUrl } from '../../lib
 import { useApi } from '../../lib/query.ts';
 import { Badge, Banner, Button, Card, ConfirmDialog, DataTable, Dialog, PageHeader, QueryState, TextField, useAction } from '../../ui/index.tsx';
 import { RequestTable, type RequestItem } from '../shared.tsx';
+import { CompanyRunbook } from './Runbook.tsx';
 
 interface Detail {
   company: { id: string; name: string; logoVersion: string | null };
@@ -88,7 +90,7 @@ function LogoCard({ company }: { company: Detail['company'] }) {
       <p className="muted">Shown to {company.name}’s people at the top of the portal’s side panel. PNG, JPEG or WebP, up to 150 KB. A wide logo on a transparent or white background looks best.</p>
       <div className="row">
         <span className="logopreview">
-          {company.logoVersion ? <img src={logoUrl(company.id, company.logoVersion)} alt={`${company.name} logo`} /> : 'No logo yet: the IC Technology logo is shown'}
+          {company.logoVersion ? <img src={logoUrl(company.id, company.logoVersion)} alt={`${company.name} logo`} /> : 'No logo yet: the ICTechnology logo is shown'}
         </span>
       </div>
       <div className="row">
@@ -176,6 +178,8 @@ function Body({ detail }: { detail: Detail }) {
           ]}
         />
       </Card>
+
+      <CompanyRunbook companyId={id} />
 
       <LogoCard company={detail.company} />
 

@@ -3,6 +3,9 @@ import { ApiError } from './api.ts';
 
 const ZONE = 'Australia/Sydney';
 
+/** ICTechnology's own logo (the white version from ictechnology.com.au, made for dark backgrounds). */
+export const ICT_LOGO = '/brand/ictechnology-logo-white.webp';
+
 /** Where a company's logo is served; the version makes a new logo show at once. */
 export function logoUrl(companyId: string, version: string): string {
   return `/api/companies/${companyId}/logo?v=${encodeURIComponent(version)}`;
@@ -38,7 +41,7 @@ export function describeError(error: unknown): string {
   const reference = error.correlationId ? ` Reference ${error.correlationId.slice(0, 8)}.` : '';
   switch (error.code) {
     case 'network': return 'The portal could not be reached. Check your connection and try again.';
-    case 'domain_not_allowed': return 'Your email domain is not set up for this portal. Use your work email address, or contact IC Technology.';
+    case 'domain_not_allowed': return 'Your email domain is not set up for this portal. Use your work email address, or contact ICTechnology.';
     case 'invalid_code': return 'That code is not right. Check the latest email and try again.';
     case 'code_expired': return 'That code has expired or was already used. Ask for a new one.';
     case 'too_many_attempts': return 'Too many wrong codes. Ask for a new one.';
@@ -52,6 +55,10 @@ export function describeError(error: unknown): string {
     case 'licences_changed': return 'The licences changed while you were filling in the form. Reload and try again.';
     case 'validation': return 'Some answers need attention. Check the highlighted fields.';
     case 'too_large': return 'That is too large to send.';
+    case 'in_use': return 'A company still uses this backup product. Remove it from those companies first.';
+    case 'lookup_off': return 'Looking people up is not switched on for this portal.';
+    case 'nothing_to_look_up': return 'This request has no existing account to look up.';
+    case 'no_tenant': return 'This company has no email domain or tenant to look in.';
     case 'unavailable': return `The portal is temporarily unavailable. Nothing was saved.${reference}`;
     default: return `Something went wrong. Nothing was saved.${reference}`;
   }
@@ -67,8 +74,9 @@ const FIELD_TEXT: Record<string, string> = {
   image_type: 'Choose a PNG, JPEG or WebP image.',
   image_size: 'The logo must be 150 KB or smaller.',
   no_seats: 'There are no free seats for a licence you chose. Untick it and raise a licence purchase request.',
-  staff_domain: 'That is an IC Technology staff domain and cannot belong to a company.',
+  staff_domain: 'That is an ICTechnology staff domain and cannot belong to a company.',
   domain_not_allowed: 'This email domain is not set up for the portal.',
+  not_company_domain: 'Use an address on one of this company’s email domains.',
 };
 
 export function describeField(code: string): string {

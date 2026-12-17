@@ -2,7 +2,7 @@
 // convenience only; the server checks every call.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
-import { logoUrl } from '../lib/format.ts';
+import { ICT_LOGO, logoUrl } from '../lib/format.ts';
 import { useSession } from '../lib/session.tsx';
 import { Button } from '../ui/index.tsx';
 import { ShellSlotsContext, type ShellSlots } from './slots.tsx';
@@ -17,7 +17,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const slots = useMemo<ShellSlots>(() => ({ rail: railSlot, bar: barSlot, closeMenu: () => setNavOpen(false) }), [railSlot, barSlot]);
   const me = session.me;
   const staff = me?.staff ?? false;
-  const place = staff ? 'IC Technology' : (me?.company?.name ?? '');
+  const place = staff ? 'ICTechnology' : (me?.company?.name ?? '');
 
   // Move focus to the page heading on navigation so screen-reader users hear the new page.
   useEffect(() => {
@@ -38,18 +38,15 @@ export function Shell({ children }: { children: ReactNode }) {
         <header className="rail" data-open={navOpen ? 'true' : 'false'}>
           <div className="rail-top">
             {me?.company?.logoVersion ? (
-              // A client sees their own company's logo; IC Technology stays as the small print.
+              // A client sees their own company's logo; ICTechnology stays as the small print.
               <Link className="brand brand-client" to="/">
                 <span className="brand-logo"><img src={logoUrl(me.company.id, me.company.logoVersion)} alt={`${me.company.name} home`} /></span>
-                <span className="brand-sub">Client portal by IC Technology</span>
+                <span className="brand-sub">Client portal by ICTechnology</span>
               </Link>
             ) : (
-              <Link className="brand" to="/">
-                <span className="brand-mark" aria-hidden="true">IC</span>
-                <span className="brand-text">
-                  <span className="brand-name"><span className="brand-ic">IC</span>Technology</span>
-                  <span className="brand-sub">Managed IT &amp; Microsoft 365</span>
-                </span>
+              <Link className="brand brand-ict" to="/">
+                <img className="brand-wordmark" src={ICT_LOGO} alt="ICTechnology" width="600" height="95" />
+                <span className="brand-sub">Managed IT &amp; Microsoft 365</span>
               </Link>
             )}
             <Button className="navtoggle btn-rail" small aria-expanded={navOpen} aria-controls="rail-panel" onClick={() => setNavOpen((open) => !open)}>Menu</Button>
@@ -85,7 +82,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </header>
         <main className="content" id="main">
           <div className="contentbar">
-            <span className="crumb">{staff ? <>Signed in as <strong>IC Technology</strong> staff</> : <>Working in <strong>{place}</strong></>}</span>
+            <span className="crumb">{staff ? <>Signed in as <strong>ICTechnology</strong> staff</> : <>Working in <strong>{place}</strong></>}</span>
             <span className="bar-slot" ref={setBarSlot} />
           </div>
           <div className="main">

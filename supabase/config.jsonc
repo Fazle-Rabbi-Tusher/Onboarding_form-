@@ -1,6 +1,6 @@
 {
   "$schema": "https://supabase.com/schemas/config/v1.json",
-  // IC Technology client portal: LOCAL development stack only.
+  // ICTechnology client portal: LOCAL development stack only.
   // Locally, Supabase provides two things: Postgres and a mail catcher. The portal's own API
   // (netlify/gateway) does sign-in and everything else, so Auth, Storage and the REST API's
   // tables are not used. Local keys are well-known demo values, never real secrets.
@@ -58,7 +58,7 @@
     "port": 54324,
     "smtp_port": 54325,
     "admin_email": "portal@ictechnology.example",
-    "sender_name": "IC Technology Portal (local)"
+    "sender_name": "ICTechnology Portal (local)"
   },
 
   "storage": {

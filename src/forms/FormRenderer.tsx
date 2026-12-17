@@ -57,7 +57,7 @@ function LicencesField({ field, value, error, licences, disabled, onChange }: {
     <fieldset aria-describedby={error ? `${id}-error` : undefined}>
       <legend>{field.label}{field.required ? <span className="req" aria-hidden="true">*</span> : null}</legend>
       {field.help ? <p className="help">{field.help}</p> : null}
-      {licences.length === 0 ? <p className="muted">IC Technology has not set up any licences for your company yet.</p> : null}
+      {licences.length === 0 ? <p className="muted">ICTechnology has not set up any licences for your company yet.</p> : null}
       <div className="stack-s">
         {licences.map((licence) => {
           const quantity = quantityOf(licence.id);

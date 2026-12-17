@@ -26,7 +26,7 @@ function fakeMicrosoft(sendStatuses: number[], tokenStatus = 200) {
 describe('sending through Microsoft Graph', () => {
   it('sends as the portal mailbox with the right recipients', async () => {
     const ms = fakeMicrosoft([202]);
-    await createGraphSender(SETTINGS, ms.impl).send('portal@ictechnology.com.au', MESSAGE);
+    await createGraphSender(SETTINGS, { fetch: ms.impl }).send('portal@ictechnology.com.au', MESSAGE);
     const [token, send] = ms.calls;
     expect(token?.url).toBe('https://login.microsoftonline.com/tenant-id/oauth2/v2.0/token');
     const form = new URLSearchParams(String(token?.init.body));
@@ -45,7 +45,7 @@ describe('sending through Microsoft Graph', () => {
   it('reuses its token until shortly before it expires', async () => {
     let clock = 0;
     const ms = fakeMicrosoft([202, 202, 202]);
-    const sender = createGraphSender(SETTINGS, ms.impl, () => clock);
+    const sender = createGraphSender(SETTINGS, { fetch: ms.impl, now: () => clock });
     await sender.send('portal@ictechnology.com.au', MESSAGE);
     clock = 30 * 60_000;
     await sender.send('portal@ictechnology.com.au', MESSAGE);
@@ -57,27 +57,45 @@ describe('sending through Microsoft Graph', () => {
 
   it('gets a fresh token once when Microsoft refuses the old one', async () => {
     const ms = fakeMicrosoft([401, 202]);
-    await createGraphSender(SETTINGS, ms.impl).send('portal@ictechnology.com.au', MESSAGE);
+    await createGraphSender(SETTINGS, { fetch: ms.impl }).send('portal@ictechnology.com.au', MESSAGE);
     expect(ms.tokens()).toBe(2);
   });
 
   it('tries once more when asked to slow down', async () => {
     const ms = fakeMicrosoft([429, 202]);
-    await createGraphSender(SETTINGS, ms.impl).send('portal@ictechnology.com.au', MESSAGE);
+    await createGraphSender(SETTINGS, { fetch: ms.impl }).send('portal@ictechnology.com.au', MESSAGE);
     expect(ms.calls.filter((c) => c.url.endsWith('/sendMail'))).toHaveLength(2);
   });
 
   it('fails with a short code and never repeats Microsoft\'s answer or the secret', async () => {
-    const denied = createGraphSender(SETTINGS, fakeMicrosoft([403]).impl);
+    const denied = createGraphSender(SETTINGS, { fetch: fakeMicrosoft([403]).impl });
     const error = await denied.send('portal@ictechnology.com.au', MESSAGE).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(MailError);
     expect((error as MailError).code).toBe('graph_send_403');
     expect((error as MailError).message).not.toContain('secret');
 
-    const badSecret = createGraphSender(SETTINGS, fakeMicrosoft([], 401).impl);
+    const badSecret = createGraphSender(SETTINGS, { fetch: fakeMicrosoft([], 401).impl });
     await expect(badSecret.send('portal@ictechnology.com.au', MESSAGE)).rejects.toMatchObject({ code: 'graph_token_401' });
 
-    const offline = createGraphSender(SETTINGS, (async () => { throw new TypeError('fetch failed'); }) as typeof fetch);
+    const offline = createGraphSender(SETTINGS, { fetch: (async () => { throw new TypeError('fetch failed'); }) as typeof fetch });
     await expect(offline.send('portal@ictechnology.com.au', MESSAGE)).rejects.toMatchObject({ code: 'graph_token_unreachable' });
+  });
+
+  it('keeps the whole send inside its time budget', async () => {
+    // No time for a throttling retry: fail at once instead of overrunning.
+    const throttled = fakeMicrosoft([429, 202]);
+    await expect(createGraphSender(SETTINGS, { fetch: throttled.impl, budgetMs: 500 }).send('portal@ictechnology.com.au', MESSAGE))
+      .rejects.toMatchObject({ code: 'graph_send_429' });
+    expect(throttled.calls.filter((c) => c.url.endsWith('/sendMail'))).toHaveLength(1);
+
+    // Microsoft never answers: the send is cut off at the budget.
+    const hanging = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes('/oauth2/')) return new Response(JSON.stringify({ access_token: 't', expires_in: 3599 }));
+      return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)));
+    }) as typeof fetch;
+    const started = Date.now();
+    await expect(createGraphSender(SETTINGS, { fetch: hanging, budgetMs: 300 }).send('portal@ictechnology.com.au', MESSAGE))
+      .rejects.toMatchObject({ code: 'graph_timeout' });
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 });

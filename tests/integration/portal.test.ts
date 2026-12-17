@@ -1,5 +1,5 @@
 // The whole API against the local database and mail catcher: sign-in by domain, requests
-// that adjust licence counts and email the helpdesk, and the IC Technology admin screens.
+// that adjust licence counts and email the helpdesk, and the ICTechnology admin screens.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { latestCode, waitForMail } from '../../scripts/lib/mail.ts';
 import { Client, MAIL, closeDb, seats, sql, tag, testCompany, type TestCompany } from '../helpers/portal.ts';
@@ -237,7 +237,7 @@ describe('company logos', () => {
   });
 });
 
-describe('IC Technology admin', () => {
+describe('ICTechnology admin', () => {
   it('is staff only', async () => {
     const member = await Client.signedIn(`nosy-${tag()}@${acme.domain}`);
     expect((await member.get('/admin/companies')).status).toBe(403);

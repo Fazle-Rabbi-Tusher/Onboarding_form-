@@ -1,6 +1,6 @@
 // Places in the signed-in frame that a page may fill. The guided request form uses them to
 // put its numbered steps in the dark rail and its step count in the bar above the page, the
-// way the IC Technology onboarding site does, in place of the usual navigation.
+// way the ICTechnology onboarding site does, in place of the usual navigation.
 import { createContext, useContext } from 'react';
 
 export interface ShellSlots {

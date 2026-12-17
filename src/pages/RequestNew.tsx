@@ -57,7 +57,7 @@ function Editor({ schema, licences }: { schema: FormSchema; licences: Licence[] 
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
 
   useEffect(() => {
-    document.title = `${schema.title} · IC Technology client portal`;
+    document.title = `${schema.title} · ICTechnology client portal`;
   }, [schema.title]);
 
   // Warn before leaving with answers that have not been submitted.
@@ -181,13 +181,13 @@ function Editor({ schema, licences }: { schema: FormSchema; licences: Licence[] 
       <>
         <PageHeader title="Request sent" eyebrow={schema.title} />
         <Card>
-          <p className="saved" role="status">{done.reference} · {done.emailStatus === 'sent' ? 'Sent to the IC Technology helpdesk' : 'Saved, not yet emailed'}</p>
+          <p className="saved" role="status">{done.reference} · {done.emailStatus === 'sent' ? 'Sent to the ICTechnology helpdesk' : 'Saved, not yet emailed'}</p>
           {done.emailStatus === 'sent'
-            ? <p>The helpdesk has your request, and a copy is in your inbox. IC Technology will reply to {session.me?.email}.</p>
+            ? <p>The helpdesk has your request, and a copy is in your inbox. ICTechnology will reply to {session.me?.email}.</p>
             : <Banner tone="warning"><p>Your request is saved, but the email to the helpdesk did not go. Open the request to send it again.</p></Banner>}
           {schema.kind === 'offboard' ? (
             <Banner tone="warning" title="This has not disconnected anyone yet">
-              <p>IC Technology removes access as the request asks. For an urgent cutoff, also phone IC Technology.</p>
+              <p>ICTechnology removes access as the request asks. For an urgent cutoff, also phone ICTechnology.</p>
             </Banner>
           ) : null}
           <div className="row">

@@ -8,9 +8,9 @@ import type { Me, Session } from './identity.ts';
 export type Access =
   /** No sign-in needed. */
   | 'public'
-  /** Anyone signed in: client company people and IC Technology staff. */
+  /** Anyone signed in: client company people and ICTechnology staff. */
   | 'user'
-  /** IC Technology staff only. */
+  /** ICTechnology staff only. */
   | 'staff';
 
 export interface RouteContext<B = unknown, Q = unknown> {

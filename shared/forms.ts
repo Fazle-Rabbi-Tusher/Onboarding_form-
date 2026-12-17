@@ -27,7 +27,7 @@ export interface FieldOption {
 /**
  * What choosing a licence in this field does to the company's count:
  * take one seat (`take`), give one back (`release`), or nothing (`none`, for example a
- * purchase request, where IC Technology updates the total once the licence is bought).
+ * purchase request, where ICTechnology updates the total once the licence is bought).
  */
 export type LicenceEffect = 'take' | 'release' | 'none';
 

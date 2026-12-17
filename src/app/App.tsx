@@ -27,7 +27,7 @@ export function App() {
 
   // Never leave one person's page title on screen for the next person at a shared computer.
   useEffect(() => {
-    if (session.stage !== 'signed-in') document.title = 'IC Technology client portal';
+    if (session.stage !== 'signed-in') document.title = 'ICTechnology client portal';
   }, [session.stage]);
 
   if (session.stage === 'loading') return <main className="authmain" id="main"><Spinner label="Loading the portal" /></main>;
@@ -42,7 +42,7 @@ export function App() {
   }
   if (session.stage !== 'signed-in' || !me) return <SignIn />;
 
-  // IC Technology staff manage every company; client staff see their own company.
+  // ICTechnology staff manage every company; client staff see their own company.
   return (
     <Shell>
       <Routes>

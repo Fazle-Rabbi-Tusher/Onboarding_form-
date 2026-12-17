@@ -18,7 +18,7 @@ export const ONBOARD: FormSchema = {
   kind: 'onboard',
   title: 'New starter',
   summary: 'Account, software and equipment for someone joining.',
-  intro: 'Tell us who is starting and what they need. Submitting sends the request straight to the IC Technology helpdesk.',
+  intro: 'Tell us who is starting and what they need. Submitting sends the request straight to the ICTechnology helpdesk.',
   sections: [
     {
       id: 'person', title: 'Employee details', help: 'Who is joining and what they will do. This shapes their account.',
@@ -47,7 +47,7 @@ export const ONBOARD: FormSchema = {
       ],
     },
     {
-      id: 'reporting', title: 'Manager and business', help: 'Helps IC Technology confirm details. Skip any field you do not have.',
+      id: 'reporting', title: 'Manager and business', help: 'Helps ICTechnology confirm details. Skip any field you do not have.',
       fields: [
         { id: 'manager', type: 'text', label: 'Reporting manager', maxLength: 120 },
         { id: 'managerEmail', type: 'email', label: "Reporting manager's email" },
@@ -104,7 +104,7 @@ export const ONBOARD: FormSchema = {
       id: 'when', title: 'Start date', help: 'When the new starter needs their account and equipment ready.',
       fields: [
         { id: 'startDate', type: 'date', label: 'Start date', required: true },
-        { id: 'notes', type: 'textarea', label: 'Anything else IC Technology should know', help: 'Never include passwords here.', maxLength: 2000 },
+        { id: 'notes', type: 'textarea', label: 'Anything else ICTechnology should know', help: 'Never include passwords here.', maxLength: 2000 },
       ],
     },
   ],
@@ -114,7 +114,7 @@ export const OFFBOARD: FormSchema = {
   kind: 'offboard',
   title: 'Leaver',
   summary: 'Remove access and recover licences and equipment.',
-  intro: 'Submitting sends the request to the IC Technology helpdesk. It does not disconnect anyone by itself: for an urgent cutoff, also phone IC Technology.',
+  intro: 'Submitting sends the request to the ICTechnology helpdesk. It does not disconnect anyone by itself: for an urgent cutoff, also phone ICTechnology.',
   sections: [
     {
       id: 'leaver', title: 'Who is leaving', help: 'The person whose access should be removed.',
@@ -124,7 +124,7 @@ export const OFFBOARD: FormSchema = {
         { id: 'jobTitle', type: 'text', label: 'Job title', maxLength: 120 },
         { id: 'lastWorkingDay', type: 'date', label: 'Last working day', required: true },
         { id: 'cutoffTime', type: 'text', label: 'Remove access at', help: 'For example 5 pm on the last working day.', maxLength: 80 },
-        { id: 'urgent', type: 'checkbox', label: 'Urgent: remove access as soon as possible', help: 'Also phone IC Technology for an urgent cutoff.' },
+        { id: 'urgent', type: 'checkbox', label: 'Urgent: remove access as soon as possible', help: 'Also phone ICTechnology for an urgent cutoff.' },
       ],
     },
     {
@@ -156,7 +156,7 @@ export const OFFBOARD: FormSchema = {
       fields: [
         { id: 'equipmentToReturn', type: 'textarea', label: 'Equipment to return', help: 'For example laptop, phone, access card, keys.', maxLength: 500 },
         { id: 'equipmentCollector', type: 'text', label: 'Who will collect the equipment', maxLength: 160 },
-        { id: 'notes', type: 'textarea', label: 'Anything else IC Technology should know', help: 'Never include passwords here.', maxLength: 2000 },
+        { id: 'notes', type: 'textarea', label: 'Anything else ICTechnology should know', help: 'Never include passwords here.', maxLength: 2000 },
       ],
     },
   ],
@@ -166,7 +166,7 @@ export const CHANGE: FormSchema = {
   kind: 'change',
   title: 'Access change',
   summary: 'Add or remove access or licences for a current employee.',
-  intro: 'Add or remove access for someone who already works here. Submitting sends the request to the IC Technology helpdesk.',
+  intro: 'Add or remove access for someone who already works here. Submitting sends the request to the ICTechnology helpdesk.',
   sections: [
     {
       id: 'who', title: 'Employee', help: 'The person whose access is changing.',
@@ -198,8 +198,8 @@ export const CHANGE: FormSchema = {
 export const PURCHASE: FormSchema = {
   kind: 'purchase',
   title: 'Licence purchase',
-  summary: 'Ask IC Technology to buy more licences.',
-  intro: 'Submitting sends the request to the IC Technology helpdesk. Your licence totals are updated once the licences are bought.',
+  summary: 'Ask ICTechnology to buy more licences.',
+  intro: 'Submitting sends the request to the ICTechnology helpdesk. Your licence totals are updated once the licences are bought.',
   sections: [
     {
       id: 'what', title: 'What to buy', help: 'Choose from your company\'s licences, or describe something new.',

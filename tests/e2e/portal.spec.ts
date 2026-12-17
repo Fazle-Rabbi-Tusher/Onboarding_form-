@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 // The portal in a real browser: sign in with an emailed code, raise a new starter step by
-// step, see the helpdesk email, and edit licence counts as IC Technology.
+// step, see the helpdesk email, and edit licence counts as ICTechnology.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { latestCode, waitForMail } from '../../scripts/lib/mail.ts';
@@ -101,7 +101,7 @@ test('a client raises a new starter, a seat is taken and the helpdesk is emailed
   await expect(page.getByRole('heading', { name: 'Request sent' })).toBeVisible();
   const status = await page.getByRole('status').filter({ hasText: 'ICT-' }).textContent();
   const reference = /ICT-\d+/.exec(status ?? '')?.[0] as string;
-  expect(status).toContain('Sent to the IC Technology helpdesk');
+  expect(status).toContain('Sent to the ICTechnology helpdesk');
 
   const mail = await waitForMail(MAIL, 'helpdesk@ictechnology.com.au', new RegExp(reference), since);
   expect(mail.subject).toBe(`${reference} New starter: Jordan Lee (${company.name})`);
@@ -121,7 +121,7 @@ test('a client raises a new starter, a seat is taken and the helpdesk is emailed
   await expect(row).toContainText('4');
 });
 
-test('IC Technology staff edit a company’s licence count', async ({ page }) => {
+test('ICTechnology staff edit a company’s licence count', async ({ page }) => {
   const company = await testCompany([{ name: 'Microsoft 365', total: 10, used: 9 }]);
   await signIn(page, `tech-${tag()}@ictechnology.com.au`);
   await expect(page.getByRole('heading', { name: 'Client companies' })).toBeVisible();
@@ -160,7 +160,7 @@ async function demoLogo(page: Page, text: string): Promise<Buffer> {
   return Buffer.from(dataUrl.replace(/^data:image\/png;base64,/, ''), 'base64');
 }
 
-test('each company sees its own logo, uploaded by IC Technology', async ({ page, browser }) => {
+test('each company sees its own logo, uploaded by ICTechnology', async ({ page, browser }) => {
   const company = await testCompany([{ name: 'Microsoft 365', total: 5, used: 1 }]);
   await signIn(page, `brand-${tag()}@ictechnology.com.au`);
   await page.getByRole('link', { name: company.name }).click();
@@ -182,4 +182,63 @@ test('each company sees its own logo, uploaded by IC Technology', async ({ page,
   expect(await logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
   await noViolations(client);
   await profile.close();
+});
+
+test('ICTechnology staff record a company’s backups and work a leaver from its plan', async ({ page, browser }) => {
+  const company = await testCompany([{ name: 'Microsoft 365', total: 4, used: 2 }]);
+  const leaverEmail = `sam.patel-${tag()}@${company.domain}`;
+
+  // Staff: setup notes, a backup for only some people, and a note marking the leaver as covered.
+  await signIn(page, `runbook-${tag()}@ictechnology.com.au`);
+  await expect(page.getByRole('heading', { name: 'Client companies' })).toBeVisible();
+  await page.goto(`/admin/companies/${company.id}`);
+  await page.getByLabel('Setup notes').fill('Cloud only, Intune laptops');
+  await page.getByRole('button', { name: 'Save setup' }).click();
+  await expect(page.getByRole('button', { name: 'Save setup' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Add a backup' }).click();
+  const backup = page.getByRole('dialog', { name: 'Add a backup' });
+  await backup.getByLabel('Backup product').selectOption({ label: 'Acronis Cyber Protect' });
+  await backup.getByLabel('Who it covers').selectOption('some');
+  await backup.getByLabel('How to handle it').fill('Keep 12 months');
+  await noViolations(page);
+  await backup.getByRole('button', { name: 'Add backup' }).click();
+  await expect(page.getByRole('cell', { name: 'Keep 12 months' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add notes on a person' }).click();
+  const person = page.getByRole('dialog', { name: 'Add notes on a person' });
+  await person.getByLabel('Work email').fill(leaverEmail);
+  await person.getByLabel('Acronis Cyber Protect').check();
+  await person.getByLabel('Notes').fill('Holds the Autodesk admin login');
+  await person.getByRole('button', { name: 'Save notes' }).click();
+  await expect(page.getByRole('cell', { name: leaverEmail, exact: true })).toBeVisible();
+  await noViolations(page);
+
+  // The client raises the leaver, and sees nothing of the plan.
+  const client = await browser.newContext({ ignoreHTTPSErrors: true });
+  const clientPage = await client.newPage();
+  await signIn(clientPage, `office-${tag()}@${company.domain}`);
+  await clientPage.getByRole('link', { name: /Leaver/ }).click();
+  await clientPage.getByLabel('Full name').fill('Sam Patel');
+  await clientPage.getByLabel('Work email').fill(leaverEmail);
+  await clientPage.getByLabel('Last working day').fill('2027-02-05');
+  for (let i = 0; i < 2; i += 1) await clientPage.getByRole('button', { name: 'Continue' }).click();
+  await clientPage.getByRole('combobox', { name: /^Mailbox/ }).selectOption('convert_shared');
+  for (let i = 0; i < 2; i += 1) await clientPage.getByRole('button', { name: 'Continue' }).click();
+  await clientPage.getByRole('button', { name: 'Send to helpdesk' }).click();
+  await expect(clientPage.getByRole('heading', { name: 'Request sent' })).toBeVisible();
+  await clientPage.getByRole('button', { name: 'View request' }).click();
+  await expect(clientPage.getByRole('heading', { name: 'What was asked' })).toBeVisible();
+  const requestUrl = new URL(clientPage.url()).pathname;
+  await expect(clientPage.getByRole('heading', { name: 'How to complete it' })).toHaveCount(0);
+  await client.close();
+
+  // Staff open it: the steps include the Acronis backup, the person is looked up, the note shows.
+  await page.goto(requestUrl);
+  await expect(page.getByRole('heading', { name: 'How to complete it' })).toBeVisible();
+  await expect(page.getByText(/Backup — Acronis Cyber Protect .* covers Sam Patel/)).toBeVisible();
+  await expect(page.getByText('Sample data')).toBeVisible();
+  await expect(page.getByText('Microsoft 365 Business Premium')).toBeVisible();
+  await expect(page.getByText('Holds the Autodesk admin login')).toBeVisible();
+  await page.getByLabel(/^Block sign-in for/).check();
+  await expect(page.getByText('1 of 10 done')).toBeVisible();
+  await noViolations(page);
 });

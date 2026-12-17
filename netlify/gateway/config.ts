@@ -8,6 +8,12 @@ export type MailTransport =
   | { kind: 'smtp'; url: string }
   | { kind: 'graph'; tenantId: string; clientId: string; clientSecret: string };
 
+/** Where staff look people up in Microsoft 365: through CIPP, a local stand-in, or nowhere. */
+export type LookupSource =
+  | { kind: 'cipp'; url: string; tenantId: string; clientId: string; clientSecret: string; scope: string }
+  | { kind: 'sample' }
+  | { kind: 'none' };
+
 export interface GatewayConfig {
   env: PortalEnv;
   /** The single origin the portal is served from, e.g. https://portal.ictechnology.com.au. */
@@ -16,13 +22,14 @@ export interface GatewayConfig {
   /** 32 random bytes: keys the sign-in code hashes and the request-forgery tokens. */
   secret: Buffer;
   mail: MailTransport;
+  lookup: LookupSource;
   /** Sender as written in MAIL_FROM, which may include a display name. */
   mailFrom: string;
   /** The bare sender address: for Graph, the mailbox that sends. */
   mailFromAddress: string;
   /** Where every request is emailed. */
   helpdeskEmail: string;
-  /** Email domains whose people are IC Technology staff (the admin screens). */
+  /** Email domains whose people are ICTechnology staff (the admin screens). */
   staffDomains: string[];
   /** Header that carries the client address when the platform does not supply it directly. */
   clientIpHeader: string | null;
@@ -104,6 +111,32 @@ export function loadConfig(env: Env): GatewayConfig {
     throw new ConfigError('MAIL_TRANSPORT', 'must be smtp or graph');
   }
 
+  const source = env.LOOKUP_SOURCE?.trim().toLowerCase() || (local ? 'sample' : 'none');
+  let lookup: LookupSource;
+  if (source === 'none') {
+    lookup = { kind: 'none' };
+  } else if (source === 'sample') {
+    // Made-up people are only for trying the screens on a developer machine.
+    if (!local) throw new ConfigError('LOOKUP_SOURCE', 'can only be sample in local mode');
+    lookup = { kind: 'sample' };
+  } else if (source === 'cipp') {
+    // Client tenants' details never come down to a developer machine.
+    if (local) throw new ConfigError('LOOKUP_SOURCE', 'must be sample or none in local mode');
+    const cipp = url(env, 'CIPP_URL', ['https:']);
+    if (cipp.pathname !== '/' || cipp.search || cipp.hash || cipp.username || cipp.password) throw new ConfigError('CIPP_URL', 'must be the CIPP address without a path, for example https://cipp.example.com');
+    const tenantId = required(env, 'CIPP_TENANT_ID').toLowerCase();
+    if (!GUID.test(tenantId) && !DOMAIN.test(tenantId)) throw new ConfigError('CIPP_TENANT_ID', 'must be the directory (tenant) ID');
+    const clientId = required(env, 'CIPP_CLIENT_ID').toLowerCase();
+    if (!GUID.test(clientId)) throw new ConfigError('CIPP_CLIENT_ID', 'must be the application (client) ID');
+    const clientSecret = required(env, 'CIPP_CLIENT_SECRET');
+    if (clientSecret.length < 16) throw new ConfigError('CIPP_CLIENT_SECRET', 'is too short to be a client secret');
+    const scope = env.CIPP_SCOPE?.trim() || `api://${clientId}/.default`;
+    if (!/^[A-Za-z0-9:/._-]{1,200}\/\.default$/.test(scope)) throw new ConfigError('CIPP_SCOPE', 'must end in /.default');
+    lookup = { kind: 'cipp', url: cipp.origin, tenantId, clientId, clientSecret, scope };
+  } else {
+    throw new ConfigError('LOOKUP_SOURCE', 'must be cipp, sample or none');
+  }
+
   const secret = Buffer.from(required(env, 'PORTAL_SECRET'), 'base64');
   if (secret.length !== 32) throw new ConfigError('PORTAL_SECRET', 'must be 32 random bytes, base64 encoded');
 
@@ -129,6 +162,7 @@ export function loadConfig(env: Env): GatewayConfig {
     databaseUrl: db.toString(),
     secret,
     mail,
+    lookup,
     mailFrom,
     mailFromAddress,
     helpdeskEmail,

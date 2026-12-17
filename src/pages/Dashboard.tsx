@@ -15,7 +15,7 @@ export function Dashboard() {
   return (
     <>
       <PageHeader title={company?.name ?? 'Dashboard'} eyebrow="Dashboard">
-        Signed in as {session.me?.email}. Every request you submit goes straight to the IC Technology helpdesk.
+        Signed in as {session.me?.email}. Every request you submit goes straight to the ICTechnology helpdesk.
       </PageHeader>
       <section aria-labelledby="raise-title" className="stack-s">
         <h2 id="raise-title">Raise a request</h2>

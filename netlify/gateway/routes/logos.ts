@@ -1,4 +1,4 @@
-// Company logos: IC Technology uploads one per company; that company's people see it in the
+// Company logos: ICTechnology uploads one per company; that company's people see it in the
 // portal. Only PNG, JPEG and WebP are accepted (an SVG can carry script), checked by their
 // actual bytes rather than by what the upload claims to be.
 import { z } from 'zod';

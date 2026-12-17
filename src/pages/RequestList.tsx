@@ -1,4 +1,4 @@
-// Every request raised for the company (or, for IC Technology staff, for every company).
+// Every request raised for the company (or, for ICTechnology staff, for every company).
 import { useState } from 'react';
 import { FORMS, KINDS } from '@shared/catalog.ts';
 import { useApi } from '../lib/query.ts';

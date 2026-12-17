@@ -1,6 +1,8 @@
 // One request: what was asked, the licence counts it changed, and whether the helpdesk email went.
 import { Link, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
+import { useSession } from '../lib/session.tsx';
+import { RequestPlan } from './admin/RequestPlan.tsx';
 import { FORMS } from '@shared/catalog.ts';
 import type { Answers, RequestKind } from '@shared/forms.ts';
 import { AnswerSummary } from '../forms/FormRenderer.tsx';
@@ -19,6 +21,7 @@ interface Detail extends RequestItem {
 
 function Body({ request }: { request: Detail }) {
   const queryClient = useQueryClient();
+  const staff = useSession().me?.staff ?? false;
   const schema = FORMS[request.kind as RequestKind];
   const resend = useAction(async () => {
     await api.post(`/requests/${request.id}/resend`, {});
@@ -35,11 +38,11 @@ function Body({ request }: { request: Detail }) {
         </dl>
         {request.emailStatus !== 'sent' ? (
           <>
-            <Banner tone="warning"><p>The email to the helpdesk has not gone yet. Your request is saved; send it again below, or phone IC Technology if this keeps happening.</p></Banner>
+            <Banner tone="warning"><p>The email to the helpdesk has not gone yet. Your request is saved; send it again below, or phone ICTechnology if this keeps happening.</p></Banner>
             {resend.error ? <Banner tone="danger"><p>{describeError(resend.error)}</p></Banner> : null}
             <div className="row"><Button variant="primary" busy={resend.busy} onClick={() => void resend.run()}>Send to the helpdesk again</Button></div>
           </>
-        ) : <p className="muted">IC Technology replies to the email address that raised the request.</p>}
+        ) : <p className="muted">ICTechnology replies to the email address that raised the request.</p>}
       </Card>
       {request.licenceChanges.length > 0 ? (
         <Card title="Licence counts">
@@ -50,6 +53,7 @@ function Body({ request }: { request: Detail }) {
           </ul>
         </Card>
       ) : null}
+      {staff ? <RequestPlan requestId={request.id} companyId={request.companyId} companyName={request.companyName} /> : null}
       <Card title="What was asked">
         <AnswerSummary schema={schema} answers={request.answers} licenceName={(id) => request.licenceNames[id] ?? 'Unknown licence'} />
       </Card>

@@ -18,7 +18,7 @@ async function main(): Promise<void> {
 Local database is ready.
 
   Sign in as anyone @acacia.example or @banksia.example (client companies),
-  or anyone @ictechnology.com.au (IC Technology staff: the admin screens).
+  or anyone @ictechnology.com.au (ICTechnology staff: the admin screens).
   Sign-in codes and helpdesk emails arrive at ${status.mailUrl}
   Print the latest sign-in code: npm run local:mail -- <email>
 `);

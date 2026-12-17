@@ -59,6 +59,8 @@ export interface Reply<T = any> {
 export class Client {
   cookie: string | null = null;
   csrf: string | null = null;
+  /** The address this browser signed in with (lower case). */
+  email = '';
   readonly env = loadLocalEnv() as NodeJS.ProcessEnv;
   /** Each simulated browser arrives from its own documentation-range address. */
   readonly ip = `2001:db8::${randomBytes(2).toString('hex')}:${randomBytes(2).toString('hex')}`;
@@ -102,6 +104,7 @@ export class Client {
     const verified = await this.post('/auth/verify', { email, code });
     if (verified.status !== 200) throw new Error(`Verifying failed: ${verified.status} ${JSON.stringify(verified.body)}`);
     this.csrf = verified.body.csrf;
+    this.email = email.toLowerCase();
     return verified;
   }
 

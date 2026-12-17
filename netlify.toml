@@ -1,4 +1,4 @@
-# Netlify configuration for the IC Technology client portal.
+# Netlify configuration for the ICTechnology client portal.
 #
 # The header values below are generated from shared/security-headers.ts. A unit test
 # (tests/unit/security-headers.test.ts) fails if this file drifts from that module.

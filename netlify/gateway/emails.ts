@@ -23,9 +23,9 @@ const FRAME_END = '</div></body></html>';
 export function signInCodeEmail(to: string, code: string): Message {
   return {
     to,
-    subject: 'Your IC Technology portal sign-in code',
-    text: `Your sign-in code for the IC Technology client portal is ${code}\n\nIt expires in 10 minutes and works once. If you did not ask for it, you can ignore this email.\n`,
-    html: `${FRAME_START}<p style="margin:0 0 12px">Your sign-in code for the IC Technology client portal is</p>`
+    subject: 'Your ICTechnology portal sign-in code',
+    text: `Your sign-in code for the ICTechnology client portal is ${code}\n\nIt expires in 10 minutes and works once. If you did not ask for it, you can ignore this email.\n`,
+    html: `${FRAME_START}<p style="margin:0 0 12px">Your sign-in code for the ICTechnology client portal is</p>`
       + `<p style="font-size:32px;letter-spacing:6px;font-weight:700;margin:0 0 16px">${escapeHtml(code)}</p>`
       + '<p style="margin:0;color:#5b6475">It expires in 10 minutes and works once. If you did not ask for it, you can ignore this email.</p>'
       + FRAME_END,
@@ -90,7 +90,8 @@ export function requestEmail(input: RequestEmail): Message {
       const value = answerText(field, answers[field.id], input.licenceName);
       text.push(`${field.label}: ${value.includes('\n') ? `\n  ${value.split('\n').join('\n  ')}` : value}`);
       html += `<tr><td style="padding:4px 12px 4px 0;color:#5b6475;width:180px;vertical-align:top">${escapeHtml(field.label)}</td>`
-        + `<td style="padding:4px 0;white-space:pre-wrap">${escapeHtml(value)}</td></tr>`;
+        // Explicit line breaks: classic Outlook ignores white-space, so newlines alone would run entries together.
+        + `<td style="padding:4px 0">${escapeHtml(value).replace(/\r?\n/g, '<br>')}</td></tr>`;
     }
     html += '</table>';
   }
